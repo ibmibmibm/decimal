@@ -1,0 +1,299 @@
+// Copyright 2026 Shen-Ta Hsieh
+// Distributed under the Boost Software License, Version 1.0.
+// https://www.boost.org/LICENSE_1_0.txt
+
+#include <boost/decimal.hpp>
+#include <boost/core/lightweight_test.hpp>
+#include "quiet_nan.hpp"
+
+using namespace boost::decimal;
+using namespace boost::decimal::literals;
+
+// The expected values are beta(x, y) rounded once, from MPFR
+void test_nearest()
+{
+    // A tiny x whose 1 / x is next to a rounding boundary: the term past 1 / x decides, in its own precision
+    BOOST_TEST_EQ(beta("4000000000000000000000000032446228e-53"_DL, "1000000000000000000000000000000001e-33"_DL), "2499999999999999999999999979721107e-14"_DL);
+    BOOST_TEST_EQ(beta("2000000000000000000003627598725817e-42"_DL, "1000000000000000000000000000000001e-33"_DL), "4999999999999999999990931003185457e-25"_DL);
+    BOOST_TEST_EQ(beta("2000000000000000002481174913661401e-70"_DL, 1234567e-3_DL), "4999999999999999993797062715846497e3"_DL);
+    #ifdef __GNUC__
+    static_assert(beta(2.000000000000000000000000000000001_DL, 3_DL) > 0_DL, "");
+    #endif
+    BOOST_TEST_EQ(beta(0.6433012_DF, 7.624039_DF), 0.3840460_DF);
+    BOOST_TEST_EQ(beta(2.5E-8_DF, 3.3_DF), 4.000000E+7_DF);
+    BOOST_TEST_EQ(beta(450.5_DF, 12.25_DF), 1.967509E-25_DF);
+    BOOST_TEST_EQ(beta(15000000_DF, 2.5_DF), 1.525485E-18_DF);
+    BOOST_TEST_EQ(beta(0.00001_DF, 0.00002_DF), 150000.0_DF);
+    BOOST_TEST_EQ(beta(8.478146222086584_DD, 6.532202020135201_DD), 4.564224164790154E-5_DD);
+    BOOST_TEST_EQ(beta(1E-12_DD, 3.5_DD), 999999999998.3196_DD);
+    BOOST_TEST_EQ(beta(123456789.5_DD, 2.25_DD), 7.052163769527766E-19_DD);
+    BOOST_TEST_EQ(beta(31.67_DD, 4.229_DD), 2.950169839459318E-6_DD);
+    BOOST_TEST_EQ(beta(94.71_DD, 74.57_DD), 1.421542252383689E-51_DD);
+    BOOST_TEST_EQ(beta(2.5_DL, 3.5_DL), "0.03681553890925538951323410214780667"_DL);
+    BOOST_TEST_EQ(beta(0.5_DL, 0.75_DL), "2.396280469471184414879844984560648"_DL);
+    BOOST_TEST_EQ(beta(1E+12_DL, 0.5_DL), "1.772453850905737584029530686691853E-6"_DL);
+    BOOST_TEST_EQ(beta(2.5_DF, 3E+20_DF), 8.527723E-52_DF);
+    BOOST_TEST_EQ(beta(7.25_DD, 1.5E+40_DD), 6.110314983364985E-289_DD);
+    BOOST_TEST_EQ(beta(1E+16_DL, 0.5_DL), "1.772453850905516049453840619660096E-8"_DL);
+    BOOST_TEST_EQ(beta(450.5_DFF, 12.25_DFF), 1.967509E-25_DFF);
+    BOOST_TEST_EQ(beta(8.478146222086584_DDF, 6.532202020135201_DDF), 4.564224164790154E-5_DDF);
+    BOOST_TEST_EQ(beta(2.5_DLF, 3.5_DLF), "0.03681553890925538951323410214780667"_DLF);
+
+    // Next to a rounding boundary, where the first try in one word cannot round
+    BOOST_TEST_EQ(beta(0.01521764939251307_DD, 0.6102113647190278_DD), 66.63219503300242_DD);
+    BOOST_TEST_EQ(beta(2.756084486793622_DD, 1.445022860470693_DD), 0.1843065838311140_DD);
+    BOOST_TEST_EQ(beta(3.835580771716829_DD, 3.805342215629882_DD), 0.009388569052835387_DD);
+    BOOST_TEST_EQ(beta(73.05_DD, 7.276_DD), 2.471105538548987E-11_DD);
+    BOOST_TEST_EQ(beta(73.54_DD, 77.4_DD), 1.568735042630946E-46_DD);
+
+    // Next to a rounding boundary, where the first try in two words cannot round
+    BOOST_TEST_EQ(beta(1.5839_DL, 0.3_DL), "2.789655106765619945656214390710858"_DL);
+
+    // Exact values: beta(x, 1) = 1 / x, and beta(n, z) for an integer n
+    BOOST_TEST_EQ(beta(4_DF, 1_DF), 0.25_DF);
+    BOOST_TEST_EQ(beta(1_DD, 0.5_DD), 2_DD);
+    BOOST_TEST_EQ(beta(4_DF, 2_DF), 0.05_DF);
+    BOOST_TEST_EQ(beta(0.25_DD, 2_DD), 3.2_DD);
+    BOOST_TEST_EQ(beta(2_DL, 4_DL), 0.05_DL);
+    BOOST_TEST_EQ(beta(0.5_DL, 0.5_DL), "3.141592653589793238462643383279503"_DL);
+
+    // Integers that do not give an exact value, and results beyond the range
+    BOOST_TEST_EQ(beta(3_DF, 0.5_DF), 1.066667_DF);
+    BOOST_TEST_EQ(beta(35_DL, "1.234567890123456789012345678901234"_DL), "0.01124260013365521402163827083529929"_DL);
+    BOOST_TEST_EQ(beta(2_DL, 1E-80_DL), 1E+80_DL);
+    BOOST_TEST_EQ(beta(500_DF, 500_DF), 0_DF);
+    BOOST_TEST_EQ(beta(1E+20_DD, 1E+20_DD), 0_DD);
+    BOOST_TEST_EQ(beta(1E+14_DD, 3E+14_DD), 0_DD);
+    BOOST_TEST_EQ(beta(500_DF, 1E+15_DF), 0_DF);
+    // 40! / 2^41 has 39 digits: the product must not wrap past 2^128 to a short decimal
+    BOOST_TEST(detail::beta_detail::beta_large_short(41U, 0, 2U) == 0U);
+    #ifndef BOOST_DECIMAL_FAST_MATH
+    BOOST_TEST_EQ(beta(std::numeric_limits<decimal64_t>::infinity(), 2_DD), 0_DD);
+    BOOST_TEST_EQ(beta(2_DD, std::numeric_limits<decimal64_t>::infinity()), 0_DD);
+    BOOST_TEST(isnan(beta(-std::numeric_limits<decimal64_t>::infinity(), 2_DD)));
+    BOOST_TEST(isinf(beta(1E-99_DF, 2E-99_DF)));
+    #endif
+
+    #ifndef BOOST_DECIMAL_FAST_MATH
+    // An argument that is not positive is a domain error
+    BOOST_TEST(isnan(beta(-0.5_DF, 2_DF)));
+    BOOST_TEST(isnan(beta(2_DD, 0_DD)));
+    BOOST_TEST(isnan(beta(-0_DL, 0.5_DL)));
+    BOOST_TEST(isnan(beta(-1.5_DL, 0.25_DL)));
+    #endif
+
+    // A tiny x: 1 / x = 4.8828125E+49 is a tie, and beta is above it for y < 1 and below it for y > 1
+    #if BOOST_DECIMAL_DEC_EVAL_METHOD == 0 // A wider evaluation type rounds twice
+    BOOST_TEST_EQ(beta(2.048E-50_DF, 0.5_DF), 4.882813E+49_DF);
+    #endif
+    BOOST_TEST_EQ(beta(2.048E-50_DF, 2_DF), 4.882812E+49_DF);
+    BOOST_TEST_EQ(beta(1E-30_DL, 2.5_DL), "9.999999999999999999999999999987196E+29"_DL);
+    BOOST_TEST_EQ(beta(3E-50_DF, 2_DF), 3.333333E+49_DF);
+    BOOST_TEST_EQ(beta(4_DL, 1E-19_DL), "9.999999999999999998166666666666667E+18"_DL);
+    // A tiny x with 1 / x above a tie by less than three words show, and a y that is not an integer or is next to 1
+    BOOST_TEST_EQ(beta("2.000000000000000000000000000000001E-61"_DL, 8.5_DL), "4.999999999999999999999999999999997E+60"_DL);
+    BOOST_TEST_EQ(beta("1.000000000000000000000000000001"_DL, "2.000000000000000000000000000012345E-22"_DL), "4.999999999999999999999999999969137E+21"_DL);
+
+    // A tiny x and y: 1 / x + 1 / y is a tie, and beta is below it by less than the digits show
+    BOOST_TEST_EQ(beta(2E-60_DF, 2E-53_DF), 5E+59_DF);
+    BOOST_TEST_EQ(beta(2E-60_DD, 2E-44_DD), 5E+59_DD);
+    BOOST_TEST_EQ(beta(2E-60_DL, 2E-26_DL), 5E+59_DL);
+    BOOST_TEST_EQ(beta(3E-30_DL, 7E-30_DL), "4.761904761904761904761904761904762E+29"_DL);
+
+    // An integer n with z = a * 10^-k: 10^k past 128 bits, the largest k for the exact test, and the first k past it
+    BOOST_TEST_EQ(beta(2_DL, "1.234567890123456789012345678901234E-25"_DL), "8.100000072900000663390005036849059E+24"_DL);
+    BOOST_TEST_EQ(beta(35_DL, "0.01234567890123456789012345678901234"_DL), "76.99415163699814323539027066774191"_DL);
+    BOOST_TEST_EQ(beta(3_DL, "0.001234567890123456789012345678901234"_DL), "808.5021649296529462927019039617891"_DL);
+
+    // Next to integers, the first order terms of beta are exact decimals, and the rest is far below the last digit
+    BOOST_TEST_EQ(beta("2.999999999999999999999999999986500"_DL, "0.9999999999999999999999999999999301"_DL), "0.3333333333333333333333333333348761"_DL);
+    BOOST_TEST_EQ(beta("1.999999999999999999999999999998851"_DL, "1.999999999999999999999999999949312"_DL), "0.1666666666666666666666666666738663"_DL);
+    // Arguments found to put the result next to a midpoint, closer than three words tell apart: the logarithm of the
+    // result in five words gives the side, also for a large argument, where the test is wider
+    BOOST_TEST_EQ(beta("2400000000012345749465133653336656e-33"_DL, 0.7_DL), "7337047976543239104177029359426151e-34"_DL);
+    BOOST_TEST_EQ(beta("4400000000012345678901234575404983e-21"_DL, 12.5_DL), "1238982837101007790422313659974504e-183"_DL);
+    // With an argument from 10^15 on, the series of beta_large in five words
+    BOOST_TEST_EQ(beta("4400000000012345715358571937717331e-18"_DL, 12.5_DL), "3918007747160492341270188948287660e-221"_DL);
+    BOOST_TEST_EQ(beta(12.5_DL, "4400000000012345695121640814836267e-18"_DL), "3918007747160492566521475647090836e-221"_DL);
+}
+
+void test_directed()
+{
+    #ifndef BOOST_DECIMAL_NO_CONSTEVAL_DETECTION
+    // fesetround has an effect only with the detection of constant evaluation
+    fesetround(rounding_mode::fe_dec_upward);
+    BOOST_TEST_EQ(beta("36"_DL, "1e54"_DL), "1.03331479663861449296666513375232e-1904"_DL);
+    BOOST_TEST_EQ(beta("7852589744372287490375249983462450e-34"_DL, "629826e-10"_DL), "1.587782322205818209702108688049933e4"_DL);
+    // A tiny x whose 1 / x is next to a rounding boundary: the term past 1 / x decides, in its own precision
+    BOOST_TEST_EQ(beta("1000000000000000000000000128254983e-50"_DL, "1000000000000000000000000000000001e-33"_DL), "9999999999999999999999998717450170e-17"_DL);
+    BOOST_TEST_EQ(beta("1000000000000000024773082950656533e-66"_DL, 15e-1_DL), "9999999999999999752269170493434670e-1"_DL);
+    BOOST_TEST_EQ(beta("2000000000000000101207600724324104e-66"_DL, 25e-1_DL), "4999999999999999746980998189189740e-1"_DL);
+    BOOST_TEST_EQ(beta(15000000_DF, 2.5_DF), 1.525486E-18_DF);
+    BOOST_TEST_EQ(beta(8.478146222086584_DD, 6.532202020135201_DD), 4.564224164790155E-5_DD);
+    BOOST_TEST_EQ(beta(73.05_DD, 7.276_DD), 2.471105538548988E-11_DD);
+    BOOST_TEST_EQ(beta(2.5_DL, 3.5_DL), "0.03681553890925538951323410214780668"_DL);
+    BOOST_TEST_EQ(beta(4_DF, 2_DF), 0.05_DF);
+    BOOST_TEST_EQ(beta(0.25_DD, 2_DD), 3.2_DD);
+    BOOST_TEST_EQ(beta(2_DL, 4_DL), 0.05_DL);
+    BOOST_TEST_EQ(beta(2.048E-50_DF, 2_DF), 4.882813E+49_DF);
+    BOOST_TEST_EQ(beta(2_DD, 1E+15_DD), 9.999999999999991E-31_DD);
+    BOOST_TEST_EQ(beta(0.001_DD, 1E+30_DD), 932.7165339900022_DD);
+    BOOST_TEST_EQ(beta(1E+20_DD, 1E+20_DD), 1E-398_DD);
+    BOOST_TEST_EQ(beta(1E+14_DD, 3E+14_DD), 1E-398_DD);
+    BOOST_TEST_EQ(beta(35_DL, "0.01234567890123456789012345678901234"_DL), "76.99415163699814323539027066774192"_DL);
+    BOOST_TEST_EQ(beta("3.999999999999999999999999999965644"_DL, 4_DL), "0.007142857142857142857142857143043531"_DL);
+    // A tiny x and y: beta is below 1 / x + 1 / y, which is a value of the type or is above one by less than that gap
+    BOOST_TEST_EQ(beta(1E-30_DD, 1E-30_DD), 2E+30_DD);
+    BOOST_TEST_EQ(beta(1E-31_DL, "9.999999999999999999999999999999990E-34"_DL), "1.010000000000000000000000000000001E+33"_DL);
+    BOOST_TEST_EQ(beta("1.000000000000000000000000000000001E-61"_DL, 8.5_DL), "9.999999999999999999999999999999990E+60"_DL);
+    // Arguments found to put the result next to a representable value, closer than three words tell apart
+    BOOST_TEST_EQ(beta("2400000000012345827388596492957732e-33"_DL, 0.7_DL), "7337047976543238927727260833628155e-34"_DL);
+    BOOST_TEST_EQ(beta("4400000000012345678901234587864879e-21"_DL, 12.5_DL), "1238982837101007790422313616117693e-183"_DL);
+
+    fesetround(rounding_mode::fe_dec_downward);
+    BOOST_TEST_EQ(beta("36"_DL, "1e54"_DL), "1.033314796638614492966665133752319e-1904"_DL);
+    BOOST_TEST_EQ(beta("7852589744372287490375249983462450e-34"_DL, "629826e-10"_DL), "1.587782322205818209702108688049932e4"_DL);
+    BOOST_TEST_EQ(beta(1E-30_DD, 1E-30_DD), 1.999999999999999E+30_DD);
+    BOOST_TEST_EQ(beta(2E-25_DF, 5E-30_DF), 2.000049E+29_DF);
+    // 1 / x + 1 / y is above a value of the type by more than that gap
+    BOOST_TEST_EQ(beta(1E-50_DL, "9.999999999999999999999999999999990E-51"_DL), "2.000000000000000000000000000000001E+50"_DL);
+    BOOST_TEST_EQ(beta(1E-80_DL, "9.999999999999999999999999999999990E-81"_DL), "2.000000000000000000000000000000001E+80"_DL);
+    BOOST_TEST_EQ(beta(2.5E-8_DF, 3.3_DF), 3.999999E+7_DF);
+    BOOST_TEST_EQ(beta(0.00001_DF, 0.00002_DF), 149999.9_DF);
+    BOOST_TEST_EQ(beta(0.5_DL, 0.75_DL), "2.396280469471184414879844984560647"_DL);
+    BOOST_TEST_EQ(beta(3_DL, 1234567890123456789_DL), "1.062882028697814516879524359889010E-54"_DL);
+    BOOST_TEST_EQ(beta(4_DF, 2_DF), 0.05_DF);
+    BOOST_TEST_EQ(beta(2_DL, 1E-80_DL), "9.999999999999999999999999999999999E+79"_DL);
+    BOOST_TEST_EQ(beta(2.048E-50_DF, 0.5_DF), 4.882812E+49_DF);
+    BOOST_TEST_EQ(beta(2_DL, "1.234567890123456789012345678901234E-25"_DL), "8.100000072900000663390005036849058E+24"_DL);
+    BOOST_TEST_EQ(beta(3_DL, "0.001234567890123456789012345678901234"_DL), "808.5021649296529462927019039617890"_DL);
+    BOOST_TEST_EQ(beta("0.9999999999999999999999999999971924"_DL, "2.000000000000000000000000000090004"_DL), "0.4999999999999999999999999999796047"_DL);
+    BOOST_TEST_EQ(beta("2400000000012345827388596492957732e-33"_DL, 0.7_DL), "7337047976543238927727260833628154e-34"_DL);
+    BOOST_TEST_EQ(beta("4400000000012345678901234587864879e-21"_DL, 12.5_DL), "1238982837101007790422313616117692e-183"_DL);
+    BOOST_TEST_EQ(beta("4400000000012345688056576679514144e-18"_DL, 12.5_DL), "3918007747160492645160612057034359e-221"_DL);
+
+    fesetround(rounding_mode::fe_dec_toward_zero);
+    BOOST_TEST_EQ(beta("1e-37"_DL, "2"_DL), "9.999999999999999999999999999999999e36"_DL);
+    BOOST_TEST_EQ(beta("1e-18"_DL, "9999999999999999999999999999999999e-34"_DL), "1e18"_DL);
+    BOOST_TEST_EQ(beta("1048576e-25"_DL, "3"_DL), "9.5367431640624999985e18"_DL);
+    BOOST_TEST_EQ(beta("3292551309815530324282583970577452e-34"_DL, "473186e-10"_DL), "2.113593509524026108446340530722508e4"_DL);
+    BOOST_TEST_EQ(beta(2048_DF, 1_DF), 4.882812e-4_DF);
+
+    fesetround(rounding_mode::fe_dec_to_nearest_from_zero);
+    BOOST_TEST_EQ(beta("1e-37"_DL, "2"_DL), "1e37"_DL);
+    BOOST_TEST_EQ(beta("3292551309815530324282583970577452e-34"_DL, "473186e-10"_DL), "2.113593509524026108446340530722509e4"_DL);
+    BOOST_TEST_EQ(beta(2048_DF, 1_DF), 4.882813e-4_DF);
+
+    fesetround(rounding_mode::fe_dec_to_nearest);
+    #endif
+}
+
+auto parse(const char* s) -> boost::int128::uint128_t
+{
+    boost::int128::uint128_t v {};
+    for (; *s != '\0'; ++s)
+    {
+        v = v * 10U + static_cast<unsigned>(*s - '0');
+    }
+    return v;
+}
+
+// The side of beta(m, z) next to a boundary, from exact fractions: the digits move to the boundary or below it, the
+// value is on it, or the integers are past the primes
+void test_exact_side()
+{
+    using side = detail::beta_detail::beta_side;
+    struct row
+    {
+        unsigned m;
+        const char* sig;
+        int e;
+        const char* digits;
+        int exp10;
+        side status;
+        const char* result;
+    };
+    const row rows[] = {
+        {32U, "125", 53, "65148039722178311945565526306895710000", -1767, side::decided, "65148039722178311945565526306895710000"},
+        {26U, "2", 53, "23113504116730371093750000000000000000", -1398, side::decided, "23113504116730371093749999999999999999"},
+        {34U, "982", 5, "16102474539833660641394753560087105000", -272, side::decided, "16102474539833660641394753560087105000"},
+        {16U, "2", 5, "19941559127342652325352545162305960000", -110, side::decided, "19941559127342652325352545162305959999"},
+        {6U, "5207183434693708817725870289989272", 2, "60195494210901595017616789367771500000", -250, side::decided, "60195494210901595017616789367771500000"},
+        {31U, "1", 3, "16739231956725349174747812364307360000", -98, side::decided, "16739231956725349174747812364307359999"},
+        {13U, "8", -8, "12499996896789769584997886470720365000", -30, side::decided, "12499996896789769584997886470720365000"},
+        {2U, "80", -15, "12499999999999000000000000080000000000", -24, side::decided, "12499999999999000000000000079999999999"},
+        {30U, "6510418568299866114077824307541723", -37, "15320435250219542890636317987590180000", -34, side::decided, "15320435250219542890636317987590180000"},
+        {25U, "5", -40, "20000000000000000000000000000000000000", 2, side::decided, "19999999999999999999999999999999999999"},
+        {2U, "10", -1, "50000000000000000000000000000000000000", -38, side::tie, "50000000000000000000000000000000000000"},
+        {35U, "7", -900, "50000000000000000000000000000000000000", 30000, side::unknown, "50000000000000000000000000000000000000"}
+    };
+    for (const auto& r : rows)
+    {
+        auto digits {parse(r.digits)};
+        BOOST_TEST(detail::beta_detail::beta_exact_side(digits, r.exp10, 34, r.m, parse(r.sig), r.e) == r.status);
+        BOOST_TEST(digits == parse(r.result));
+    }
+}
+
+// The same for beta(x, y) with x + y < 10^-4, by its gap to 1 / x + 1 / y
+void test_sum_side()
+{
+    struct row
+    {
+        const char* sx;
+        int ex;
+        const char* sy;
+        int ey;
+        const char* digits;
+        int exp10;
+        const char* result;
+    };
+    const row rows[] = {
+        {"230", -25, "1", -7, "43478260869565227391304347825922465002", -15, "43478260869565227391304347825922465002"},
+        {"61", -22, "4708741090863600060", -25, "16393442622951032043119635300817175002", -17, "16393442622951032043119635300817175002"},
+        {"86547975468013811439873345978", -67, "9221060821", -24, "11554285291971705889602304724776260001", 1, "11554285291971705889602304724776260000"},
+        {"9033364120555", -37, "33251682479035724", -71, "30073666216152299628365947119942854999", 17, "30073666216152299628365947119942855000"},
+        {"7", -21, "4", -25, "25001428571428571428571428571428570001", -13, "25001428571428571428571428571428570000"},
+        {"12", -9, "214", -57, "46728971962616822429906542056074765001", 17, "46728971962616822429906542056074765000"},
+        {"4", -8, "7", -25, "14285714285714285964285714285713630000", -13, "14285714285714285964285714285713629999"},
+        {"74262987818797225609060363", -31, "7876175433700537472889345601614", -46, "12696517599484430143511487627836680001", -22, "12696517599484430143511487627836679999"},
+        {"71", -8, "245", -9, "54900833572865766024719747053751080002", -31, "54900833572865766024719747053751079999"},
+        {"92", -23, "70", -10, "10869565217392732919254658385093170001", -16, "10869565217392732919254658385093169999"},
+        {"1", -6000, "1", -5, "43478260869565227391304347825922465002", 0, "43478260869565227391304347825922465002"}
+    };
+    for (const auto& r : rows)
+    {
+        auto digits {parse(r.digits)};
+        detail::beta_detail::beta_sum_side(digits, r.exp10, 34, parse(r.sx), r.ex, parse(r.sy), r.ey);
+        BOOST_TEST(digits == parse(r.result));
+    }
+}
+
+// A signaling NaN operand gives a quiet NaN with its payload (IEEE 754 6.2)
+template <typename T>
+void test_snan()
+{
+    #ifndef BOOST_DECIMAL_FAST_MATH
+    for (const auto s : {snan<T>("7"), -snan<T>("7")})
+    {
+        BOOST_TEST(is_quiet_of(beta(s, T {1}), s));
+        BOOST_TEST(is_quiet_of(beta(T {1}, s), s));
+    }
+    #endif
+}
+
+int main()
+{
+    test_nearest();
+    test_directed();
+    test_exact_side();
+    test_sum_side();
+    test_snan<decimal32_t>();
+    test_snan<decimal64_t>();
+    test_snan<decimal128_t>();
+    test_snan<decimal_fast32_t>();
+    test_snan<decimal_fast64_t>();
+    test_snan<decimal_fast128_t>();
+
+    return boost::report_errors();
+}

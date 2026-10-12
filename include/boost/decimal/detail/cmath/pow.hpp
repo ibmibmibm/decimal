@@ -16,6 +16,7 @@
 #include <boost/decimal/detail/cmath/log.hpp>
 #include <boost/decimal/detail/cmath/impl/exp_impl.hpp>
 #include <boost/decimal/detail/cmath/impl/raw_coefficient.hpp>
+#include <boost/decimal/detail/cmath/impl/rns.hpp>
 
 #ifndef BOOST_DECIMAL_BUILD_MODULE
 #include <algorithm>
@@ -258,79 +259,6 @@ constexpr auto pow_near_boundary(const digits_type& sig, const int p) noexcept -
     return r < w || r > m - w;
 }
 
-// The offsets c of the first 262 primes 2^63 - c below 2^63, in order
-template <bool>
-struct pow_rns_table
-{
-    static constexpr std::uint16_t c[262] =
-    {
-        25, 165, 259, 301, 375, 387, 391, 409, 457, 471, 517, 529, 549, 627, 649, 669,
-        711, 735, 751, 849, 871, 891, 915, 1011, 1069, 1095, 1129, 1179, 1221, 1237, 1249, 1297,
-        1299, 1309, 1357, 1395, 1467, 1489, 1501, 1531, 1551, 1561, 1575, 1609, 1629, 1635, 1755, 1809,
-        1831, 1855, 1909, 1941, 2025, 2169, 2247, 2251, 2289, 2301, 2319, 2331, 2365, 2379, 2401, 2455,
-        2515, 2635, 2739, 2761, 2847, 2851, 2859, 2905, 2961, 3007, 3075, 3127, 3261, 3339, 3379, 3441,
-        3519, 3567, 3639, 3667, 3747, 3757, 3769, 3819, 3831, 3835, 3855, 3939, 3967, 3975, 4011, 4059,
-        4071, 4081, 4105, 4119, 4135, 4195, 4237, 4239, 4245, 4249, 4267, 4321, 4351, 4357, 4569, 4581,
-        4659, 4699, 4737, 4785, 4791, 4869, 4897, 4995, 5059, 5085, 5217, 5239, 5457, 5487, 5499, 5521,
-        5605, 5655, 5679, 5781, 5869, 5887, 5985, 6009, 6045, 6087, 6349, 6387, 6439, 6451, 6477, 6505,
-        6519, 6559, 6565, 6577, 6645, 6667, 6705, 6709, 6745, 6747, 6799, 6835, 6841, 6967, 6985, 7035,
-        7065, 7129, 7269, 7299, 7311, 7341, 7357, 7381, 7461, 7471, 7539, 7651, 7707, 7725, 7837, 7927,
-        7969, 7989, 8095, 8175, 8199, 8299, 8325, 8425, 8437, 8515, 8571, 8647, 8677, 8721, 8725, 8787,
-        8839, 8845, 8865, 8949, 9021, 9037, 9057, 9267, 9421, 9429, 9487, 9547, 9565, 9609, 9639, 9679,
-        9747, 9775, 9777, 9795, 9799, 9867, 9981, 9999, 10015, 10035, 10041, 10101, 10237, 10251, 10285, 10287,
-        10321, 10435, 10465, 10485, 10489, 10509, 10635, 10665, 10717, 10789, 10807, 10861, 10885, 10917, 10965, 11055,
-        11115, 11121, 11169, 11185, 11191, 11211, 11251, 11259, 11295, 11307, 11337, 11391, 11407, 11491, 11521, 11557,
-        11575, 11725, 11751, 11785, 11797, 11869
-    };
-};
-
-template <bool b>
-constexpr std::uint16_t pow_rns_table<b>::c[262];
-
-// a * b modulo m = 2^63 - c for a and b below 2^63: 2^63 = c (mod m) folds the high part two times
-constexpr auto rns_mul(const std::uint64_t a, const std::uint64_t b, const std::uint64_t c) noexcept -> std::uint64_t
-{
-    constexpr std::uint64_t mask {(UINT64_C(1) << 63U) - 1U};
-    std::uint64_t hi {};
-    const auto lo {boost::int128::detail::umul(a, b, hi)};
-    std::uint64_t h2 {};
-    const auto l2 {boost::int128::detail::umul((hi << 1U) | (lo >> 63U), c, h2)};
-    const auto s {l2 + (lo & mask)};
-    h2 += s < l2 ? 1U : 0U;
-    const auto r {((h2 << 1U) | (s >> 63U)) * c + (s & mask)};
-    const auto m {(UINT64_C(1) << 63U) - c};
-    return r >= m ? r - m : r;
-}
-
-// v modulo m = 2^63 - c, with 2^64 = 2c (mod m)
-constexpr auto rns_red(const std::uint64_t v, const std::uint64_t c) noexcept -> std::uint64_t
-{
-    const auto m {(UINT64_C(1) << 63U) - c};
-    const auto r {(v >> 63U) * c + (v & ((UINT64_C(1) << 63U) - 1U))};
-    return r >= m ? r - m : r;
-}
-
-constexpr auto rns_red(const boost::int128::uint128_t& v, const std::uint64_t c) noexcept -> std::uint64_t
-{
-    const auto m {(UINT64_C(1) << 63U) - c};
-    const auto r {rns_mul(rns_red(v.high, c), 2U * c, c) + rns_red(v.low, c)};
-    return r >= m ? r - m : r;
-}
-
-constexpr auto rns_pow(std::uint64_t v, std::uint64_t n, const std::uint64_t c) noexcept -> std::uint64_t
-{
-    std::uint64_t r {1U};
-    for (; n != 0U; n >>= 1U)
-    {
-        if ((n & 1U) != 0U)
-        {
-            r = rns_mul(r, v, c);
-        }
-        v = rns_mul(v, v, c);
-    }
-    return r;
-}
-
 // An upper bound m * 2^e of a positive integer, with m from 2^63
 struct rns_up
 {
@@ -408,7 +336,7 @@ constexpr auto rns_sign(const boost::int128::uint128_t& s, const unsigned al, co
         bool any {false};
         for (unsigned i {}; i < n; ++i)
         {
-            const std::uint64_t c {pow_rns_table<true>::c[i]};
+            const std::uint64_t c {rns_table::c[i]};
             const auto m {(UINT64_C(1) << 63U) - c};
             const auto sm {rns_red(s, c)};
             const auto l {rns_mul(rns_pow(sm, al, c), rns_pow(10U, kl, c), c)};
@@ -426,7 +354,7 @@ constexpr auto rns_sign(const boost::int128::uint128_t& s, const unsigned al, co
             {
                 if (j != i)
                 {
-                    const std::uint64_t cj {pow_rns_table<true>::c[j]};
+                    const std::uint64_t cj {rns_table::c[j]};
                     part *= j < i ? c - cj : cj - c;
                 }
                 if ((j & 3U) == 3U || j + 1U == n)
