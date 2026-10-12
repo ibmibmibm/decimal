@@ -292,6 +292,13 @@ void test_domain_error()
     BOOST_TEST_EQ(asin(2_DL), 0_DL);
 }
 
+// The tiny-m path of beta decides without isnan, which fast math turns off
+void test_beta_tiny()
+{
+    BOOST_TEST_EQ(beta(1.000000000000001E-21_DD, 2_DD), 9.999999999999990E+20_DD);
+    BOOST_TEST_EQ(beta(1E-21_DD, 1E+300_DD), 1E+21_DD);
+}
+
 // atan2 keeps no variable for the non-finite cases that fast math leaves out
 void test_atan2()
 {
@@ -361,6 +368,7 @@ int main()
     test_sqrt_zero<decimal_fast128_t>();
 
     test_domain_error();
+    test_beta_tiny();
     test_atan2();
 
     return boost::report_errors();
