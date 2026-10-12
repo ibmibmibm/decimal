@@ -416,9 +416,9 @@ constexpr auto exp_near_boundary(const boost::int128::uint128_t& d) noexcept -> 
 // the next 64 bits of the fraction off: 10^f is below 2^-159 off. The test of a rounding boundary takes 2^34 units.
 constexpr std::uint64_t exp_window {UINT64_C(1) << 34U};
 
-// Whether the 36 to 39 digits d, with the next 64 bits of the fraction in rest, are within exp_window of a rounding
+// Whether the 36 to 39 digits d, with the next 64 bits of the fraction in rest, are within window of a rounding
 // boundary of decimal128_t. Then b is that boundary, with one more digit and q one less for a d of 36 digits.
-BOOST_DECIMAL_NO_INLINE constexpr auto exp_boundary_of(boost::int128::uint128_t d, std::uint64_t rest, int& q, boost::int128::uint128_t& b) noexcept -> bool
+BOOST_DECIMAL_NO_INLINE constexpr auto exp_boundary_of(boost::int128::uint128_t d, std::uint64_t rest, int& q, boost::int128::uint128_t& b, const std::uint64_t window = exp_window) noexcept -> bool
 {
     const bool more {d < pow10(static_cast<boost::int128::uint128_t>(36))};
     if (more)
@@ -427,23 +427,23 @@ BOOST_DECIMAL_NO_INLINE constexpr auto exp_boundary_of(boost::int128::uint128_t 
         d = d * 10U + t.high;
         rest = t.low;
     }
-    if (!fx_near_rounding(d, rest, exp_window))
+    if (!fx_near_rounding(d, rest, window))
     {
         return false;
     }
-    b = rest < exp_window ? d : d + 1U;
+    b = rest < window ? d : d + 1U;
     q -= more ? 1 : 0;
     return true;
 }
 
 // The same with a first test of the fraction alone, which is within exp_window of 0 or of 1 for one value in 2^29:
 // the rest of the test stays out of the caller. A d of 36 digits takes rest * 10 modulo 2^64.
-constexpr auto exp_next_to_boundary(const boost::int128::uint128_t& d, const std::uint64_t rest, int& q, boost::int128::uint128_t& b) noexcept -> bool
+constexpr auto exp_next_to_boundary(const boost::int128::uint128_t& d, const std::uint64_t rest, int& q, boost::int128::uint128_t& b, const std::uint64_t window = exp_window) noexcept -> bool
 {
     const std::uint64_t r {d < pow10(static_cast<boost::int128::uint128_t>(36)) ? rest * 10U : rest};
-    if (BOOST_DECIMAL_UNLIKELY(r < exp_window || r > ~exp_window))
+    if (BOOST_DECIMAL_UNLIKELY(r < window || r > ~window))
     {
-        return exp_boundary_of(d, rest, q, b);
+        return exp_boundary_of(d, rest, q, b, window);
     }
     return false;
 }
