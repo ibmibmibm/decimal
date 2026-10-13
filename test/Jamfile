@@ -210,6 +210,9 @@ run github_issue_gamma.cpp ;
 run github_issue_beta.cpp ;
 run github_issue_ellint.cpp ;
 run github_issue_zeta.cpp ;
+run github_issue_polynomial.cpp ;
+run github_issue_special_eval_method.cpp : : : <define>BOOST_DECIMAL_DEC_EVAL_METHOD=1 <pch>off : github_issue_special_eval_method_1 ;
+run github_issue_special_eval_method.cpp : : : <define>BOOST_DECIMAL_DEC_EVAL_METHOD=2 <pch>off : github_issue_special_eval_method_2 ;
 
 run link_1.cpp link_2.cpp link_3.cpp ;
 run quick.cpp ;
