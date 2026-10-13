@@ -780,6 +780,13 @@ void test_big_int()
             BOOST_TEST(big_is(c.s, same ? big_plus(ra, scaled) : below ? big_minus(scaled, ra) : big_minus(ra, scaled)));
             BOOST_TEST(c.s.len == 0 || c.s.neg == (same || !below ? (j & 1) != 0 : sub));
         }
+
+        // v 10^k / 10^k is exact
+        big_value v {a.s};
+        const auto k {static_cast<int>(next_word() % 60U)};
+        detail::big_mul_pow10(v.s, k);
+        detail::big_div_pow10(v.s, k);
+        BOOST_TEST(big_is(v.s, ra));
     }
 
     // Zero has no words: as a value, as a factor and as a difference
@@ -830,6 +837,21 @@ void test_big_int()
     BOOST_TEST(!y.s.ok);
     detail::big_set(full, 1U, 38);
     BOOST_TEST(full.ok && full.len == 2);
+}
+
+// floor(z log10(2)) from the digits of 2^z, and for binary exponents far past those of the decimal types
+void test_floor_log10_2()
+{
+    uint128_t v {1U};
+    int digits {1};
+    for (int z {}; z < 127; ++z, v <<= 1U)
+    {
+        digits += v >= detail::pow10(static_cast<uint128_t>(digits)) ? 1 : 0;
+        BOOST_TEST_EQ(detail::fx_floor_log10_2(z), digits - 1);
+        BOOST_TEST_EQ(detail::fx_floor_log10_2(-z), z == 0 ? 0 : -digits);
+    }
+    BOOST_TEST_EQ(detail::fx_floor_log10_2(100000000), 30102999);
+    BOOST_TEST_EQ(detail::fx_floor_log10_2(-100000000), -30103000);
 }
 
 template <int N>
@@ -1224,6 +1246,7 @@ int main()
     test_try_round_mode<decimal32_t>();
     test_try_round_mode<decimal64_t>();
     test_big_int();
+    test_floor_log10_2();
     test_round_all<decimal32_t>();
     test_round_all<decimal64_t>();
     test_round_all<decimal128_t>();

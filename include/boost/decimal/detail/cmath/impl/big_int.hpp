@@ -99,6 +99,21 @@ constexpr auto big_mul_wide(big_span& a, const boost::int128::uint128_t& f) noex
     big_trim(a);
 }
 
+// a / 10^j in a, where 10^j divides a
+constexpr auto big_div_pow10(big_span& a, int j) noexcept -> void
+{
+    for (; j > 0 && a.ok; j -= 19)
+    {
+        const auto f {pow10(static_cast<std::uint64_t>(j < 19 ? j : 19))};
+        std::uint64_t rem {};
+        for (int i {a.len - 1}; i >= 0; --i)
+        {
+            a.w[i] = boost::int128::detail::udiv_2by1(rem, a.w[i], f, rem);
+        }
+        big_trim(a);
+    }
+}
+
 // v * 10^j in r
 constexpr auto big_set(big_span& r, const boost::int128::uint128_t& v, const int j) noexcept -> void
 {
