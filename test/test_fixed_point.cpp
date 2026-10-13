@@ -233,7 +233,7 @@ void test_recip()
     for (int i {}; i < 2000; ++i)
     {
         auto d {next_fx<N>()};
-        d.w[N - 1] |= UINT64_C(1) << 61U;
+        d.w[N - 1] |= UINT64_C(1) << ((i & 1) != 0 ? 62U : 61U);
         const auto r {detail::fx_recip(d)};
         const auto product {big_product(to_big(d), to_big(r))};
         const int one_bit {2 * (64 * N - 2)};
@@ -618,6 +618,220 @@ void test_wide_digits()
     }
 }
 
+// fx_shift moves by any count of bits, also by whole words and past the width: a shift down truncates
+template <int N>
+void test_shift()
+{
+    for (int i {}; i < 500; ++i)
+    {
+        const auto a {next_fx<N>()};
+        for (const int s : {0, 1, 31, 63, 64, 65, 127, 128, 64 * N - 1, 64 * N, 64 * N + 1})
+        {
+            const auto down {detail::fx_shift(a, -s)};
+            BOOST_TEST(big_same(to_big(down), big_shr(to_big(a), s)));
+            const auto up {detail::fx_shift(down, s)};
+            BOOST_TEST(big_same(big_shr(to_big(up), s), to_big(down)));
+            BOOST_TEST(!big_less(to_big(a), to_big(up)));
+            BOOST_TEST(big_less(big_minus(to_big(a), to_big(up)), big_bit(s)));
+        }
+        // The extreme counts give zero
+        const auto zero {big_shr(to_big(a), 64 * N)};
+        BOOST_TEST(big_same(to_big(detail::fx_shift(a, (std::numeric_limits<int>::min)())), zero));
+        BOOST_TEST(big_same(to_big(detail::fx_shift(a, (std::numeric_limits<int>::max)())), zero));
+    }
+}
+
+// For d in [1, 4), d r^2 with r = fx_rsqrt(d) is within 2^12 units of 1. For 2^-62 <= d < 4, the square of fx_sqrt(d)
+// is within 2^12 units of d. The top words go from all zeros below the range bits to all ones.
+template <int N>
+void test_roots()
+{
+    const int unit_bit {64 * N - 2};
+    const auto limit {big_bit(12)};
+    for (int i {}; i < 2000; ++i)
+    {
+        auto d {next_fx<N>()};
+        d.w[N - 1] |= UINT64_C(1) << ((i & 1) != 0 ? 63U : 62U);
+        const auto r {to_big(detail::fx_rsqrt(d))};
+        const auto product {big_product(big_shr(big_product(to_big(d), r), unit_bit), r)};
+        const auto one {big_bit(2 * unit_bit)};
+        const auto err {big_shr(big_less(product, one) ? big_minus(one, product) : big_minus(product, one), unit_bit)};
+        BOOST_TEST(big_less(err, limit));
+
+        const auto low {detail::fx_shift(d, -static_cast<int>(next_word() % 62U))};
+        const auto root {to_big(detail::fx_sqrt(low))};
+        const auto square {big_shr(big_product(root, root), unit_bit)};
+        const auto wanted {to_big(low)};
+        BOOST_TEST(big_less(big_less(square, wanted) ? big_minus(wanted, square) : big_minus(square, wanted), limit));
+    }
+}
+
+using detail::big_span;
+
+auto to_big(const big_span& a) -> big
+{
+    big r {};
+    for (int i {}; i < a.len; ++i)
+    {
+        r.d[2 * i] = static_cast<std::uint32_t>(a.w[i]);
+        r.d[2 * i + 1] = static_cast<std::uint32_t>(a.w[i] >> 32U);
+    }
+    return r;
+}
+
+// An integer of the library in words of its own
+struct big_value
+{
+    std::uint64_t w[13];
+    big_span s;
+
+    big_value() : w {}, s {w, 13, 0, false, true} {}
+    explicit big_value(const big_span& a) : big_value() { detail::big_copy(a, s); }
+    big_value(const big_value&) = delete;
+    auto operator=(const big_value&) -> big_value& = delete;
+};
+
+// A value v * 10^j or a pattern of at most five words in a, and the same value from the reference arithmetic
+auto next_big_int(big_span& a) -> big
+{
+    big ref {};
+    if (next_word() % 2U == 0U)
+    {
+        a.len = static_cast<int>(next_word() % 6U);
+        for (int i {}; i < a.len; ++i)
+        {
+            a.w[i] = next_pattern();
+        }
+        detail::big_trim(a);
+        return to_big(a);
+    }
+    const uint128_t v {next_pattern(), next_pattern()};
+    const auto j {static_cast<int>(next_word() % 40U)};
+    detail::big_set(a, v, j);
+    ref.d[0] = static_cast<std::uint32_t>(v.low);
+    ref.d[1] = static_cast<std::uint32_t>(v.low >> 32U);
+    ref.d[2] = static_cast<std::uint32_t>(v.high);
+    ref.d[3] = static_cast<std::uint32_t>(v.high >> 32U);
+    for (int k {}; k < j; ++k)
+    {
+        ref = big_times(ref, 10U);
+    }
+    BOOST_TEST(!a.neg);
+    return ref;
+}
+
+// Whether a is exact, has no zero word at the top, and has the magnitude ref
+auto big_is(const big_span& a, const big& ref) -> bool
+{
+    return a.ok && (a.len == 0 || a.w[a.len - 1] != 0U) && big_same(to_big(a), ref);
+}
+
+// The exact integers against the reference arithmetic
+void test_big_int()
+{
+    for (int i {}; i < 4000; ++i)
+    {
+        big_value a {};
+        big_value b {};
+        const auto ra {next_big_int(a.s)};
+        const auto rb {next_big_int(b.s)};
+        BOOST_TEST(big_is(a.s, ra) && big_is(b.s, rb));
+        BOOST_TEST_EQ(detail::big_cmp(a.s, b.s), big_less(ra, rb) ? -1 : big_less(rb, ra) ? 1 : 0);
+
+        // The products, also in place
+        const auto product {big_product(ra, rb)};
+        big_value r {};
+        detail::big_mul(a.s, b.s, r.s);
+        BOOST_TEST(big_is(r.s, product) && !r.s.neg);
+        big_value in {a.s};
+        detail::big_mul_in(in.s, b.s);
+        BOOST_TEST(big_is(in.s, product));
+        const uint128_t g {i % 3 == 0 ? 0U : next_pattern(), next_pattern() | 1U};
+        big_value gv {};
+        detail::big_set(gv.s, g, 0);
+        const auto rg {to_big(gv.s)};
+        big_value wide {b.s};
+        detail::big_mul_wide(wide.s, g);
+        const auto scaled {big_product(rb, rg)};
+        BOOST_TEST(big_is(wide.s, scaled));
+        big_value single {a.s};
+        detail::big_set(gv.s, g.low, 0);
+        detail::big_mul_u(single.s, g.low);
+        BOOST_TEST(big_is(single.s, big_product(ra, to_big(gv.s))));
+
+        // The sums, and the order to 2 b
+        big_value sum {a.s};
+        detail::big_add_to(sum.s, b.s);
+        BOOST_TEST(big_is(sum.s, big_plus(ra, rb)));
+        const auto twice {big_plus(rb, rb)};
+        BOOST_TEST_EQ(detail::big_cmp_twice(a.s, b.s), big_less(ra, twice) ? -1 : big_less(twice, ra) ? 1 : 0);
+        big_value equal {b.s};
+        detail::big_add_to(equal.s, b.s);
+        BOOST_TEST_EQ(detail::big_cmp_twice(equal.s, b.s), 0);
+        for (int j {}; j < 4; ++j)
+        {
+            // a + g b or a - g b takes the place of a, for either sign of a
+            big_value c {a.s};
+            c.s.neg = (j & 1) != 0;
+            const bool sub {(j & 2) != 0};
+            detail::big_add_mul(c.s, g, b.s, sub);
+            const bool below {big_less(ra, scaled)};
+            const bool same {((j & 1) != 0) == sub};
+            BOOST_TEST(big_is(c.s, same ? big_plus(ra, scaled) : below ? big_minus(scaled, ra) : big_minus(ra, scaled)));
+            BOOST_TEST(c.s.len == 0 || c.s.neg == (same || !below ? (j & 1) != 0 : sub));
+        }
+    }
+
+    // Zero has no words: as a value, as a factor and as a difference
+    big_value zero {};
+    big_value x {};
+    detail::big_set(zero.s, 0U, 5);
+    detail::big_set(x.s, UINT64_MAX, 0);
+    BOOST_TEST(zero.s.ok && zero.s.len == 0);
+    big_value y {x.s};
+    detail::big_mul_in(y.s, zero.s);
+    BOOST_TEST(y.s.ok && y.s.len == 0);
+    detail::big_add_mul(y.s, 1U, x.s, false);
+    detail::big_add_mul(y.s, 1U, x.s, true);
+    BOOST_TEST(y.s.ok && y.s.len == 0);
+
+    // A result that does not fit clears ok, writes no word past the room, and each later result keeps that
+    std::uint64_t w[4] {};
+    big_span full {w, 2, 0, false, true};
+    const auto fill {[&full] { detail::big_set(full, uint128_t {UINT64_MAX, UINT64_MAX}, 0); }};
+    fill();
+    BOOST_TEST(full.ok && full.len == 2);
+    detail::big_mul_u(full, 2U);
+    BOOST_TEST(!full.ok);
+    detail::big_mul_u(full, 1U);
+    detail::big_mul_pow10(full, 3);
+    BOOST_TEST(!full.ok);
+    fill();
+    detail::big_mul_wide(full, 1U);
+    BOOST_TEST(!full.ok);
+    fill();
+    detail::big_mul_in(full, x.s);
+    BOOST_TEST(!full.ok);
+    fill();
+    big_value four {};
+    detail::big_set(four.s, 1U, 60);
+    detail::big_mul_in(full, four.s);
+    BOOST_TEST(!full.ok);
+    fill();
+    detail::big_add_to(full, x.s);
+    BOOST_TEST(!full.ok);
+    fill();
+    detail::big_add_mul(full, 1U, x.s, false);
+    BOOST_TEST(!full.ok);
+    detail::big_set(full, 1U, 39);
+    BOOST_TEST(!full.ok);
+    BOOST_TEST(w[2] == 0U && w[3] == 0U);
+    detail::big_mul(x.s, full, y.s);
+    BOOST_TEST(!y.s.ok);
+    detail::big_set(full, 1U, 38);
+    BOOST_TEST(full.ok && full.len == 2);
+}
+
 template <int N>
 auto same(const fx<N>& a, const fx<N>& b) -> bool
 {
@@ -988,6 +1202,8 @@ void test_words()
     test_add_sub<N>();
     test_recip<N>();
     test_rsqrt<N>();
+    test_shift<N>();
+    test_roots<N>();
     test_wide_add<N>();
     test_wide_shift_mul<N>();
     test_wide_digits<N>();
@@ -1007,6 +1223,7 @@ int main()
     test_near_boundary_mode();
     test_try_round_mode<decimal32_t>();
     test_try_round_mode<decimal64_t>();
+    test_big_int();
     test_round_all<decimal32_t>();
     test_round_all<decimal64_t>();
     test_round_all<decimal128_t>();
