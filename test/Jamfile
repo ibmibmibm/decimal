@@ -208,6 +208,7 @@ run github_issue_nextafter_overflow.cpp : : : <define>BOOST_DECIMAL_FAST_MATH <p
 run github_issue_erf.cpp ;
 run github_issue_gamma.cpp ;
 run github_issue_beta.cpp ;
+run github_issue_ellint.cpp ;
 
 run link_1.cpp link_2.cpp link_3.cpp ;
 run quick.cpp ;

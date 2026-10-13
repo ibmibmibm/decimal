@@ -233,7 +233,7 @@ void test_recip()
     for (int i {}; i < 2000; ++i)
     {
         auto d {next_fx<N>()};
-        d.w[N - 1] |= UINT64_C(1) << 61U;
+        d.w[N - 1] |= UINT64_C(1) << ((i & 1) != 0 ? 62U : 61U);
         const auto r {detail::fx_recip(d)};
         const auto product {big_product(to_big(d), to_big(r))};
         const int one_bit {2 * (64 * N - 2)};
@@ -623,6 +623,54 @@ void test_wide_digits()
     }
 }
 
+// fx_shift moves by any count of bits, also by whole words and past the width: a shift down truncates
+template <int N>
+void test_shift()
+{
+    for (int i {}; i < 500; ++i)
+    {
+        const auto a {next_fx<N>()};
+        for (const int s : {0, 1, 31, 63, 64, 65, 127, 128, 64 * N - 1, 64 * N, 64 * N + 1})
+        {
+            const auto down {detail::fx_shift(a, -s)};
+            BOOST_TEST(big_same(to_big(down), big_shr(to_big(a), s)));
+            const auto up {detail::fx_shift(down, s)};
+            BOOST_TEST(big_same(big_shr(to_big(up), s), to_big(down)));
+            BOOST_TEST(!big_less(to_big(a), to_big(up)));
+            BOOST_TEST(big_less(big_minus(to_big(a), to_big(up)), big_bit(s)));
+        }
+        // The extreme counts give zero
+        const auto zero {big_shr(to_big(a), 64 * N)};
+        BOOST_TEST(big_same(to_big(detail::fx_shift(a, (std::numeric_limits<int>::min)())), zero));
+        BOOST_TEST(big_same(to_big(detail::fx_shift(a, (std::numeric_limits<int>::max)())), zero));
+    }
+}
+
+// For d in [1, 4), d r^2 with r = fx_rsqrt(d) is within 2^12 units of 1. For 2^-62 <= d < 4, the square of fx_sqrt(d)
+// is within 2^12 units of d. The top words go from all zeros below the range bits to all ones.
+template <int N>
+void test_roots()
+{
+    const int unit_bit {64 * N - 2};
+    const auto limit {big_bit(12)};
+    for (int i {}; i < 2000; ++i)
+    {
+        auto d {next_fx<N>()};
+        d.w[N - 1] |= UINT64_C(1) << ((i & 1) != 0 ? 63U : 62U);
+        const auto r {to_big(detail::fx_rsqrt(d))};
+        const auto product {big_product(big_shr(big_product(to_big(d), r), unit_bit), r)};
+        const auto one {big_bit(2 * unit_bit)};
+        const auto err {big_shr(big_less(product, one) ? big_minus(one, product) : big_minus(product, one), unit_bit)};
+        BOOST_TEST(big_less(err, limit));
+
+        const auto low {detail::fx_shift(d, -static_cast<int>(next_word() % 62U))};
+        const auto root {to_big(detail::fx_sqrt(low))};
+        const auto square {big_shr(big_product(root, root), unit_bit)};
+        const auto wanted {to_big(low)};
+        BOOST_TEST(big_less(big_less(square, wanted) ? big_minus(wanted, square) : big_minus(square, wanted), limit));
+    }
+}
+
 template <int N>
 auto same(const fx<N>& a, const fx<N>& b) -> bool
 {
@@ -993,6 +1041,8 @@ void test_words()
     test_add_sub<N>();
     test_recip<N>();
     test_rsqrt<N>();
+    test_shift<N>();
+    test_roots<N>();
     test_wide_add<N>();
     test_wide_shift_mul<N>();
     test_wide_digits<N>();
