@@ -6,7 +6,6 @@
 
 #include <boost/decimal.hpp>
 #include <boost/core/lightweight_test.hpp>
-#include <cstring>
 #include <limits>
 #include <type_traits>
 
@@ -131,30 +130,19 @@ void test_mixed_order()
     #endif
 }
 
-// A signaling NaN of the result type comes back unchanged. One of the other type converts as in a cast, so it keeps
-// its sign and its payload.
+// A signaling NaN gives a quiet NaN with its sign and its payload, also one of the other type
 void test_nan()
 {
     #ifndef BOOST_DECIMAL_FAST_MATH
     const auto x {-snand64("123")};
-    const auto x_first {nextafter(x, "1"_DD)};
-    const auto x_second {nextafter("1"_DD, x)};
-    BOOST_TEST_EQ(std::memcmp(&x_first, &x, sizeof(x)), 0);
-    BOOST_TEST_EQ(std::memcmp(&x_second, &x, sizeof(x)), 0);
-
     const auto narrow {-snand32("123")};
-    for (const auto result : {nextafter(narrow, "1"_DD), nextafter("1"_DD, narrow)})
+    for (const auto result : {nextafter(x, "1"_DD), nextafter("1"_DD, x), nextafter(narrow, "1"_DD),
+                              nextafter("1"_DD, narrow), nextafter(x, "1"_DF), nextafter("1"_DF, x)})
     {
-        BOOST_TEST(isnan(result));
+        BOOST_TEST(isnan(result) && !issignaling(result));
         BOOST_TEST(signbit(result));
         BOOST_TEST_EQ(read_payload(result), 123U);
     }
-
-    // A NaN that already has the result type keeps its payload in a call with two types
-    const auto mixed_first {nextafter(x, "1"_DF)};
-    const auto mixed_second {nextafter("1"_DF, x)};
-    BOOST_TEST_EQ(std::memcmp(&mixed_first, &x, sizeof(x)), 0);
-    BOOST_TEST_EQ(std::memcmp(&mixed_second, &x, sizeof(x)), 0);
     #endif
 }
 

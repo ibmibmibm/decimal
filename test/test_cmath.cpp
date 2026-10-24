@@ -1488,12 +1488,13 @@ void test_nexttoward_decimal_special()
     BOOST_TEST(isinf(nexttoward((lim::max)(), std::numeric_limits<decimal128_t>::infinity())));
     BOOST_TEST(isnan(nexttoward(lim::infinity(), std::numeric_limits<decimal128_t>::quiet_NaN())));
     BOOST_TEST(isnan(nexttoward(lim::quiet_NaN(), 1_DL)));
-    BOOST_TEST(issignaling(nexttoward(lim::signaling_NaN(), std::numeric_limits<decimal128_t>::quiet_NaN())));
+    const Dec quiet_from {nexttoward(lim::signaling_NaN(), std::numeric_limits<decimal128_t>::quiet_NaN())};
+    BOOST_TEST(isnan(quiet_from) && !issignaling(quiet_from));
     BOOST_TEST(signbit(nexttoward(-lim::quiet_NaN(), 1_DLF)));
-    // A conversion to a narrower type gives a quiet NaN
-    constexpr bool keeps_signaling {lim::digits10 == std::numeric_limits<decimal128_t>::digits10};
-    BOOST_TEST_EQ(issignaling(nexttoward(one, std::numeric_limits<decimal128_t>::signaling_NaN())), keeps_signaling);
-    BOOST_TEST_EQ(issignaling(nexttoward(one, std::numeric_limits<decimal_fast128_t>::signaling_NaN())), keeps_signaling);
+    const Dec quiet_to {nexttoward(one, std::numeric_limits<decimal128_t>::signaling_NaN())};
+    BOOST_TEST(isnan(quiet_to) && !issignaling(quiet_to));
+    const Dec quiet_fast_to {nexttoward(one, std::numeric_limits<decimal_fast128_t>::signaling_NaN())};
+    BOOST_TEST(isnan(quiet_fast_to) && !issignaling(quiet_fast_to));
     BOOST_TEST(isnan(nexttoward(one, std::numeric_limits<decimal128_t>::quiet_NaN())));
     BOOST_TEST(signbit(nexttoward(one, -std::numeric_limits<decimal_fast128_t>::quiet_NaN())));
 

@@ -12,6 +12,7 @@
 #include <boost/decimal/detail/type_traits.hpp>
 #include <boost/decimal/detail/concepts.hpp>
 #include <boost/decimal/detail/config.hpp>
+#include <boost/decimal/detail/write_payload.hpp>
 #include <boost/decimal/detail/attributes.hpp>
 #include <boost/decimal/detail/add_impl.hpp>
 #include <boost/decimal/detail/cmath/frexp10.hpp>
@@ -123,11 +124,11 @@ constexpr auto nextafter(const T1 val, const T2 direction) noexcept
     #ifndef BOOST_DECIMAL_FAST_MATH
     if (isnan(val))
     {
-        return static_cast<ret_type>(val);
+        return detail::nan_result(static_cast<ret_type>(val));
     }
     else if (isnan(direction))
     {
-        return static_cast<ret_type>(direction);
+        return detail::nan_result(static_cast<ret_type>(direction));
     }
     else if (isinf(val))
     {
@@ -158,7 +159,7 @@ BOOST_DECIMAL_CXX20_CONSTEXPR auto nexttoward(const T val, const long double dir
     #ifndef BOOST_DECIMAL_FAST_MATH
     if (isnan(val))
     {
-        return val;
+        return detail::nan_result(val);
     }
     else if (parts.nan)
     {
@@ -218,12 +219,15 @@ constexpr auto nexttoward(const T1 val, const T2 direction) noexcept
     #ifndef BOOST_DECIMAL_FAST_MATH
     if (isnan(val))
     {
-        return val;
+        return detail::nan_result(val);
+    }
+    else if (isnan(direction))
+    {
+        return detail::nan_result(static_cast<T1>(direction));
     }
     #endif
 
-    // Neither value is less if the two are equal or, without fast math, if direction is a NaN. The result is direction
-    // in both cases.
+    // Neither value is less if the two are equal. The result is then direction.
     const bool up {val < direction};
     if (!up && !(direction < val))
     {

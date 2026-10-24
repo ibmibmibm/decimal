@@ -26,10 +26,9 @@ For example, `log10(0)` gives 0, `log(0)` gives an encoding of negative infinity
 
 `nextafter` and `nexttoward` give the same result in each rounding mode.
 For the inputs they support, they follow the direction and equality rules of the standard functions on the values of the result type, but they do not set `errno` or the floating-point exception flags.
-If `from` is a NaN, they return it, also if `to` is a NaN.
-Else, if `to` is a NaN, `nextafter` and `nexttoward` with a decimal direction return `to`, and `nexttoward` with a `long double` direction returns a quiet decimal NaN.
+If `from` is a NaN, they return its quiet form, also if `to` is a NaN.
+Else, if `to` is a NaN, `nextafter` and `nexttoward` with a decimal direction return the quiet form of `to`, and `nexttoward` with a `long double` direction returns a quiet decimal NaN.
 In a call with two different decimal types, a NaN of the other type converts to the result type as in a cast, so it keeps its sign and its payload.
-A NaN that already has the result type comes back unchanged, also a signaling NaN.
 The functions read a raw encoding whose coefficient is above the precision of the type as that coefficient, not as zero as IEEE 754 does, so such an encoding is not a supported input.
 
 `nexttoward` with a `long double` direction is available only if the library can read the bits of `long double`: the IEEE 754 binary64 and binary128 formats, and the 80-bit x87 format.
