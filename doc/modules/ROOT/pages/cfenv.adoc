@@ -102,7 +102,7 @@ This same example can be reduced for the cases where:
 
 2. You want to change the compile time rounding mode
 
-.This https://github.com/boostorg/decimal/blob/develop/example/rounding_mode_compile_time.cpp[example] demonstrates how the compile time rounding mode can be set, and it's effects on compile time and run time evaluation.
+.This https://github.com/boostorg/decimal/blob/develop/example/rounding_mode_compile_time.cpp[example] demonstrates how the compile time rounding mode can be set, and its effects on compile time and run time evaluation.
 ====
 [source, c++]
 ----
