@@ -28,7 +28,7 @@ For example, `log10(0)` gives 0, `log(0)` gives an encoding of negative infinity
 For the inputs they support, they follow the direction and equality rules of the standard functions on the values of the result type, but they do not set `errno` or the floating-point exception flags.
 If `from` is a NaN, they return it, also if `to` is a NaN.
 Else, if `to` is a NaN, `nextafter` and `nexttoward` with a decimal direction return `to`, and `nexttoward` with a `long double` direction returns a quiet decimal NaN.
-In a call with two different decimal types, a NaN of the other type converts to the result type. It keeps its sign and its signaling state, but not its payload.
+In a call with two different decimal types, a NaN of the other type converts to the result type as in a cast, so it keeps its sign and its payload.
 A NaN that already has the result type comes back unchanged, also a signaling NaN.
 The functions read a raw encoding whose coefficient is above the precision of the type as that coefficient, not as zero as IEEE 754 does, so such an encoding is not a supported input.
 
@@ -608,6 +608,11 @@ constexpr auto read_payload(Decimal x) noexcept
 Effects: if x is either a qNaN or an sNaN, returns the payload of the NaN, otherwise returns 0.
 
 This function allows the payloads of nans that are set by the functions xref:basic_cmath_ops[`nan`] or xref:basic_cmath_ops[`snan`] to be returned.
+
+In the IEEE types, the payload is the trailing significand field of the NaN, and the largest payload is 10^(p-1)^ - 1, where p is the precision of the type.
+`read_payload` ignores the other bits of the NaN and returns 0 for a larger value.
+`nan`, `snan` and the text parsers make a NaN without a payload from a larger value, so `read_payload(nand32("1000000"))` returns 0.
+The fast types have their own payload limits.
 
 === `samequantum`
 

@@ -1490,8 +1490,10 @@ void test_nexttoward_decimal_special()
     BOOST_TEST(isnan(nexttoward(lim::quiet_NaN(), 1_DL)));
     BOOST_TEST(issignaling(nexttoward(lim::signaling_NaN(), std::numeric_limits<decimal128_t>::quiet_NaN())));
     BOOST_TEST(signbit(nexttoward(-lim::quiet_NaN(), 1_DLF)));
-    BOOST_TEST(issignaling(nexttoward(one, std::numeric_limits<decimal128_t>::signaling_NaN())));
-    BOOST_TEST(issignaling(nexttoward(one, std::numeric_limits<decimal_fast128_t>::signaling_NaN())));
+    // A conversion to a narrower type gives a quiet NaN
+    constexpr bool keeps_signaling {lim::digits10 == std::numeric_limits<decimal128_t>::digits10};
+    BOOST_TEST_EQ(issignaling(nexttoward(one, std::numeric_limits<decimal128_t>::signaling_NaN())), keeps_signaling);
+    BOOST_TEST_EQ(issignaling(nexttoward(one, std::numeric_limits<decimal_fast128_t>::signaling_NaN())), keeps_signaling);
     BOOST_TEST(isnan(nexttoward(one, std::numeric_limits<decimal128_t>::quiet_NaN())));
     BOOST_TEST(signbit(nexttoward(one, -std::numeric_limits<decimal_fast128_t>::quiet_NaN())));
 
@@ -1520,8 +1522,8 @@ void test_nexttoward_decimal128()
     BOOST_TEST(to_bid(nexttoward(nan_value, 1_DL)) == to_bid(nan_value));
     BOOST_TEST(to_bid(nexttoward(1_DL, nan_value)) == to_bid(nan_value));
 
-    // A NaN of another type loses its payload
-    BOOST_TEST(to_bid(nexttoward(1_DF, nan_value)) == to_bid(std::numeric_limits<decimal32_t>::quiet_NaN()));
+    // A NaN of another type also keeps its payload
+    BOOST_TEST(to_bid(nexttoward(1_DF, nan_value)) == to_bid(nand32("123")));
 }
 
 template <typename T>

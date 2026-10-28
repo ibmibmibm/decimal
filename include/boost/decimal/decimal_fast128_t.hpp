@@ -155,9 +155,6 @@ private:
     friend BOOST_DECIMAL_CXX20_CONSTEXPR auto to_float(const Decimal& val) noexcept
         BOOST_DECIMAL_REQUIRES_TWO_RETURN(detail::is_decimal_floating_point_v, Decimal, detail::is_floating_point_v, TargetType, TargetType);
 
-    template <BOOST_DECIMAL_DECIMAL_FLOATING_TYPE TargetType, BOOST_DECIMAL_DECIMAL_FLOATING_TYPE Decimal>
-        friend constexpr auto to_decimal(Decimal val) noexcept -> TargetType;
-
     friend constexpr auto d128f_div_impl(const decimal_fast128_t& lhs, const decimal_fast128_t& rhs, decimal_fast128_t& q) noexcept -> void;
 
     // Equality template between any integer type and decimal128_t

@@ -131,8 +131,8 @@ void test_mixed_order()
     #endif
 }
 
-// A signaling NaN of the result type comes back unchanged. One of the other type keeps its sign and its signaling
-// state, but not its payload.
+// A signaling NaN of the result type comes back unchanged. One of the other type converts as in a cast, so it keeps
+// its sign and its payload.
 void test_nan()
 {
     #ifndef BOOST_DECIMAL_FAST_MATH
@@ -145,8 +145,9 @@ void test_nan()
     const auto narrow {-snand32("123")};
     for (const auto result : {nextafter(narrow, "1"_DD), nextafter("1"_DD, narrow)})
     {
-        BOOST_TEST(issignaling(result));
+        BOOST_TEST(isnan(result));
         BOOST_TEST(signbit(result));
+        BOOST_TEST_EQ(read_payload(result), 123U);
     }
 
     // A NaN that already has the result type keeps its payload in a call with two types
