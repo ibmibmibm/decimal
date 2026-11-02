@@ -273,6 +273,7 @@ run test_int128_stream_wide_extraction.cpp ;
 run test_int128_stream_extraction_putback.cpp ;
 #run test_decimal128_basis.cpp ;
 run test_decimal_quantum.cpp ;
+run test_decimal128_integer_encoding.cpp ;
 run test_downward_rounding.cpp
   : : : <pch>off ;
 run test_dpd_conversions.cpp ;
