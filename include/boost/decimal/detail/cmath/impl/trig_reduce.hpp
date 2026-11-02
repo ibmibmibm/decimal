@@ -253,11 +253,11 @@ constexpr auto binary_words(const Significand m, const int e, const fx_span<std:
 }
 
 // The exponent step of two_over_pi_pow10_big: 10^(step - 1) fits in one word.
-constexpr int big_step {20};
+BOOST_DECIMAL_INLINE_CONSTEXPR_VARIABLE int big_step {20};
 
 // The first exponent and the exponent step of two_over_pi_pow10_wide, which only decimal128_t reaches
-constexpr int wide_first {19 * big_step};
-constexpr int wide_step {3 * big_step};
+BOOST_DECIMAL_INLINE_CONSTEXPR_VARIABLE int wide_first {19 * big_step};
+BOOST_DECIMAL_INLINE_CONSTEXPR_VARIABLE int wide_step {3 * big_step};
 
 // The words of a table entry in the product for a result of N words and a significand of two or three words times
 // 10^19: the error of the fraction is below 2^-167, 2^-137 (decimal64_t in one word), 2^-201, 2^-205 (decimal128_t in

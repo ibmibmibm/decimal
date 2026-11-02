@@ -41,7 +41,7 @@ namespace detail {
 #  pragma warning(disable : 4127) // Conditional expression is constant
 #endif
 
-constexpr std::size_t fx_dynamic_extent {static_cast<std::size_t>(-1)};
+BOOST_DECIMAL_INLINE_CONSTEXPR_VARIABLE std::size_t fx_dynamic_extent {static_cast<std::size_t>(-1)};
 
 // Returns b. Before C++17, a constant condition in a template gives a warning, but this call gives none
 constexpr auto fx_is(const bool b) noexcept -> bool { return b; }
@@ -1326,7 +1326,7 @@ constexpr auto fx_boundary_near(const boost::int128::uint128_t& sig, boost::int1
 
 // For decimal128_t, the window of the next 64 bits of the fraction below the digits of a three-word result, in which a
 // wider step decides the rounding: 2^-16 units of the digits, far above the error of three words
-constexpr std::uint64_t fx_wide_window {UINT64_C(1) << 48U};
+BOOST_DECIMAL_INLINE_CONSTEXPR_VARIABLE std::uint64_t fx_wide_window {UINT64_C(1) << 48U};
 
 // Whether digits of 37 to 39 digits can be next to a rounding boundary of decimal128_t, with an error below w units of
 // rest, the next 64 bits of the fraction below the digits: only where the digits are next to a boundary
