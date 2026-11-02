@@ -1173,7 +1173,7 @@ constexpr auto pow_int_words(const boost::int128::uint128_t& sig, const int e, c
 }
 
 // pow_exact takes n below this, as s^n >= 2^n for s >= 2 in 128 bits: a larger n goes to the fixed point
-constexpr unsigned pow_exact_max_n {128U};
+BOOST_DECIMAL_INLINE_CONSTEXPR_VARIABLE unsigned pow_exact_max_n {128U};
 
 // x^n or x^-n for x = sig * 10^e in out, where it is exact in 128 bits
 template <typename T, typename Sig>
