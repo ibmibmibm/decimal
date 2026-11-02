@@ -56,6 +56,19 @@ BOOST_DECIMAL_CUDA_CONSTEXPR auto magnitude_of(Integer val) noexcept -> Unsigned
     return static_cast<Unsigned_Integer>((static_cast<Unsigned_Integer>(val) ^ mask) - mask);
 }
 
+// NVCC warns about a comparison of an unsigned value with zero, so an unsigned type has its own overload
+template <typename Integer, std::enable_if_t<detail::is_signed_v<Integer>, bool> = true>
+BOOST_DECIMAL_CUDA_CONSTEXPR auto is_negative_integer(Integer val) noexcept -> bool
+{
+    return val < static_cast<Integer>(0);
+}
+
+template <typename Unsigned_Integer, std::enable_if_t<!detail::is_signed_v<Unsigned_Integer>, bool> = true>
+BOOST_DECIMAL_CUDA_CONSTEXPR auto is_negative_integer(Unsigned_Integer) noexcept -> bool
+{
+    return false;
+}
+
 template <typename Integer, std::enable_if_t<detail::is_signed_v<Integer>, bool> = true>
 BOOST_DECIMAL_CUDA_CONSTEXPR auto make_signed_value(Integer val, bool sign) noexcept -> Integer
 {
