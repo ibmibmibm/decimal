@@ -1157,6 +1157,30 @@ void test_copysign_signs()
     #endif
 }
 
+// The smallest normal value has the exponent emin with one digit, and emin - k with k + 1 digits
+template <typename Dec>
+void test_isnormal_limit()
+{
+    using sig_type = typename Dec::significand_type;
+    constexpr int precision {std::numeric_limits<Dec>::digits};
+    const int emin {ilogb((std::numeric_limits<Dec>::min)())};
+    sig_type full {1U};
+    for (int i {1}; i < precision; ++i)
+    {
+        full *= 10U;
+    }
+
+    BOOST_TEST(isnormal(Dec{1, emin}));
+    BOOST_TEST(!isnormal(Dec{1, emin - 1}));
+    BOOST_TEST(isnormal(Dec{10, emin - 1}));
+    BOOST_TEST(!isnormal(Dec{9, emin - 1}));
+    BOOST_TEST(isnormal(Dec{full, emin - (precision - 1)}));
+    BOOST_TEST(!isnormal(Dec{static_cast<sig_type>(full - 1U), emin - (precision - 1)}));
+    BOOST_TEST_EQ(fpclassify(Dec{1, emin}), FP_NORMAL);
+    BOOST_TEST_EQ(fpclassify(Dec{9, emin - 1}), FP_SUBNORMAL);
+    BOOST_TEST_EQ(fpclassify(-Dec{static_cast<sig_type>(full - 1U), emin - (precision - 1)}), FP_SUBNORMAL);
+}
+
 template <typename Dec>
 void test_nearbyint()
 {
@@ -1902,6 +1926,9 @@ int main()
     test_copysign_signs<decimal_fast32_t>();
     test_copysign_signs<decimal_fast64_t>();
     test_copysign_signs<decimal_fast128_t>();
+    test_isnormal_limit<decimal32_t>();
+    test_isnormal_limit<decimal64_t>();
+    test_isnormal_limit<decimal128_t>();
 
     test_fma<decimal32_t>();
     test_fma<decimal_fast32_t>();
