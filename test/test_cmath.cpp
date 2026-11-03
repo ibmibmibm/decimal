@@ -1141,6 +1141,23 @@ void test_llrint()
 }
 
 template <typename Dec>
+void test_copysign_signs()
+{
+    const Dec one {1};
+    const Dec neg {-2};
+    BOOST_TEST(copysign(Dec{5}, neg) == Dec{-5} && signbit(copysign(Dec{5}, neg)));
+    BOOST_TEST(copysign(Dec{-5}, one) == Dec{5} && !signbit(copysign(Dec{-5}, one)));
+    BOOST_TEST_EQ(copysign(Dec{-5}, neg), Dec{-5});
+    BOOST_TEST(signbit(copysign(Dec{0}, neg)));
+
+    #ifndef BOOST_DECIMAL_FAST_MATH
+    BOOST_TEST(signbit(copysign(std::numeric_limits<Dec>::infinity(), -Dec{0})));
+    BOOST_TEST(signbit(copysign(std::numeric_limits<Dec>::quiet_NaN(), neg)));
+    BOOST_TEST(signbit(copysign(one, -std::numeric_limits<Dec>::quiet_NaN())));
+    #endif
+}
+
+template <typename Dec>
 void test_nearbyint()
 {
     std::uniform_real_distribution<float> dist(-1e20F, 1e20F);
@@ -1879,6 +1896,12 @@ int main()
 
     test_copysign<decimal32_t>();
     test_copysign<decimal64_t>();
+    test_copysign_signs<decimal32_t>();
+    test_copysign_signs<decimal64_t>();
+    test_copysign_signs<decimal128_t>();
+    test_copysign_signs<decimal_fast32_t>();
+    test_copysign_signs<decimal_fast64_t>();
+    test_copysign_signs<decimal_fast128_t>();
 
     test_fma<decimal32_t>();
     test_fma<decimal_fast32_t>();
