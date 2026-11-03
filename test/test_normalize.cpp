@@ -89,6 +89,25 @@ void ieee_test()
 #  pragma GCC diagnostic pop
 #endif
 
+// Subnormal results keep their exponent, so normalize packs them through the constructor
+template <typename T>
+void subnormal_test()
+{
+    constexpr int precision {std::numeric_limits<T>::digits};
+    const int etiny {ilogb((std::numeric_limits<T>::min)()) - (precision - 1)};
+    const T tiny {1, etiny};
+
+    BOOST_TEST_EQ(normalize(tiny), tiny);
+    BOOST_TEST_EQ(quantexp(normalize(tiny)), etiny);
+    BOOST_TEST_EQ(quantexp(normalize(T{15, etiny})), etiny);
+    BOOST_TEST_EQ(normalize(-T{150, etiny}), -T(15, etiny + 1));
+    BOOST_TEST_EQ(quantexp(normalize((std::numeric_limits<T>::min)())), etiny);
+    BOOST_TEST_EQ(normalize((std::numeric_limits<T>::max)()), (std::numeric_limits<T>::max)());
+
+    const T neg_zero {normalize(-T{0, 3})};
+    BOOST_TEST(neg_zero == 0 && signbit(neg_zero));
+}
+
 int main()
 {
     fast_test<boost::decimal::decimal_fast32_t>();
@@ -98,6 +117,10 @@ int main()
     ieee_test<boost::decimal::decimal32_t>();
     ieee_test<boost::decimal::decimal64_t>();
     ieee_test<boost::decimal::decimal128_t>();
+
+    subnormal_test<boost::decimal::decimal32_t>();
+    subnormal_test<boost::decimal::decimal64_t>();
+    subnormal_test<boost::decimal::decimal128_t>();
 
     return boost::report_errors();
 }
