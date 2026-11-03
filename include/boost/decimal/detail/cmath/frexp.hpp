@@ -10,6 +10,7 @@
 #include <boost/decimal/detail/type_traits.hpp>
 #include <boost/decimal/detail/concepts.hpp>
 #include <boost/decimal/detail/config.hpp>
+#include <boost/decimal/detail/write_payload.hpp>
 #include <boost/decimal/detail/countl.hpp>
 #include <boost/decimal/detail/u256.hpp>
 #include <boost/decimal/detail/cmath/decompose.hpp>
@@ -411,7 +412,7 @@ constexpr auto frexp_impl(const T v, int* expon) noexcept
     if (isnan(v) || isinf(v))
     {
         if (expon != nullptr) { *expon = 0; }
-        return isnan(v) ? std::numeric_limits<T>::quiet_NaN() : std::numeric_limits<T>::infinity();
+        return isnan(v) ? detail::nan_result(v) : v;
     }
     #endif
 
