@@ -49,7 +49,7 @@ struct numeric_limits<boost::decimal::decimal32_t>
     static constexpr bool tinyness_before = true;
 
     // Member functions
-    static constexpr boost::decimal::decimal32_t min()
+    static constexpr boost::decimal::decimal32_t min();
     static constexpr boost::decimal::decimal32_t max();
     static constexpr boost::decimal::decimal32_t lowest();
     static constexpr boost::decimal::decimal32_t epsilon();
@@ -83,15 +83,15 @@ struct numeric_limits<boost::decimal::decimal64_t>
     static constexpr int  digits10 = digits;
     static constexpr int  max_digits10 = digits;
     static constexpr int  radix = 10;
-    static constexpr int  min_exponent = -382;
+    static constexpr int  min_exponent = -383;
     static constexpr int  min_exponent10 = min_exponent;
-    static constexpr int  max_exponent = 385;
+    static constexpr int  max_exponent = 384;
     static constexpr int  max_exponent10 = max_exponent;
     static constexpr bool traps = numeric_limits<std::uint64_t>::traps;
     static constexpr bool tinyness_before = true;
 
     // Member functions
-    static constexpr boost::decimal::decimal64_t min()
+    static constexpr boost::decimal::decimal64_t min();
     static constexpr boost::decimal::decimal64_t max();
     static constexpr boost::decimal::decimal64_t lowest();
     static constexpr boost::decimal::decimal64_t epsilon();
@@ -125,15 +125,15 @@ struct numeric_limits<boost::decimal::decimal128_t>
     static constexpr int  digits10 = digits;
     static constexpr int  max_digits10 = digits;
     static constexpr int  radix = 10;
-    static constexpr int  min_exponent = -6142;
+    static constexpr int  min_exponent = -6143;
     static constexpr int  min_exponent10 = min_exponent;
-    static constexpr int  max_exponent = 6145;
+    static constexpr int  max_exponent = 6144;
     static constexpr int  max_exponent10 = max_exponent;
     static constexpr bool traps = numeric_limits<std::uint64_t>::traps;
     static constexpr bool tinyness_before = true;
 
     // Member functions
-    static constexpr boost::decimal::decimal128_t min()
+    static constexpr boost::decimal::decimal128_t min();
     static constexpr boost::decimal::decimal128_t max();
     static constexpr boost::decimal::decimal128_t lowest();
     static constexpr boost::decimal::decimal128_t epsilon();
@@ -148,4 +148,5 @@ struct numeric_limits<boost::decimal::decimal128_t>
 
 ----
 
-The fast types each have the same member values as their corresponding non-fast type above, and are also contained in the same file as the class implementation.
+The fast types have the member values of the matching type above, but `is_iec559` is `false`, and `decimal_fast32_t` has `has_denorm` equal to `denorm_absent` and `has_denorm_loss` equal to `false`.
+Each specialization is in the same file as the class implementation.
