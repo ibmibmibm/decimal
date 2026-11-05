@@ -187,6 +187,7 @@ run github_issue_exact_exponent.cpp ;
 run github_issue_zero_mod.cpp ;
 run github_issue_fast_assign.cpp ;
 run github_issue_fast_assign_long_double.cpp ;
+run github_issue_fast128_int128.cpp ;
 
 run link_1.cpp link_2.cpp link_3.cpp ;
 run quick.cpp ;
