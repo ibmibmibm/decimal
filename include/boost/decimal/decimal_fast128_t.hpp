@@ -837,12 +837,12 @@ class numeric_limits<boost::decimal::decimal_fast128_t> :
 namespace boost {
 namespace decimal {
 
-constexpr auto signbit(const decimal_fast128_t& val) noexcept -> bool
+BOOST_DECIMAL_EXPORT constexpr auto signbit(const decimal_fast128_t& val) noexcept -> bool
 {
     return val.sign_;
 }
 
-constexpr auto isinf(const decimal_fast128_t& val) noexcept -> bool
+BOOST_DECIMAL_EXPORT constexpr auto isinf(const decimal_fast128_t& val) noexcept -> bool
 {
     #ifndef BOOST_DECIMAL_FAST_MATH
     return val.significand_.high == detail::d128_fast_inf_high_bits;
@@ -852,7 +852,7 @@ constexpr auto isinf(const decimal_fast128_t& val) noexcept -> bool
     #endif
 }
 
-constexpr auto isnan(const decimal_fast128_t& val) noexcept -> bool
+BOOST_DECIMAL_EXPORT constexpr auto isnan(const decimal_fast128_t& val) noexcept -> bool
 {
     #ifndef BOOST_DECIMAL_FAST_MATH
     return val.significand_.high >= detail::d128_fast_qnan_high_bits;
@@ -862,7 +862,7 @@ constexpr auto isnan(const decimal_fast128_t& val) noexcept -> bool
     #endif
 }
 
-constexpr auto issignaling(const decimal_fast128_t& val) noexcept -> bool
+BOOST_DECIMAL_EXPORT constexpr auto issignaling(const decimal_fast128_t& val) noexcept -> bool
 {
     #ifndef BOOST_DECIMAL_FAST_MATH
     return val.significand_.high >= detail::d128_fast_snan_high_bits;
@@ -872,7 +872,7 @@ constexpr auto issignaling(const decimal_fast128_t& val) noexcept -> bool
     #endif
 }
 
-constexpr auto isnormal(const decimal_fast128_t& val) noexcept -> bool
+BOOST_DECIMAL_EXPORT constexpr auto isnormal(const decimal_fast128_t& val) noexcept -> bool
 {
     #ifndef BOOST_DECIMAL_FAST_MATH
     if (val.exponent_ <= static_cast<decimal_fast128_t::exponent_type>(detail::precision_v<decimal_fast128_t> - 1))
@@ -886,7 +886,7 @@ constexpr auto isnormal(const decimal_fast128_t& val) noexcept -> bool
     #endif
 }
 
-constexpr auto isfinite(const decimal_fast128_t& val) noexcept -> bool
+BOOST_DECIMAL_EXPORT constexpr auto isfinite(const decimal_fast128_t& val) noexcept -> bool
 {
     #ifndef BOOST_DECIMAL_FAST_MATH
     return val.significand_.high < detail::d128_fast_inf_high_bits;
@@ -1829,7 +1829,7 @@ constexpr auto scalbnd128f(const decimal_fast128_t num, const int exp) noexcept 
 // If both x and y are NaN, or infinity, they have the same quantum exponents;
 // if exactly one operand is infinity or exactly one operand is NaN, they do not have the same quantum exponents.
 // The samequantum functions raise no exception.
-constexpr auto samequantumd128f(const decimal_fast128_t& lhs, const decimal_fast128_t& rhs) noexcept -> bool
+BOOST_DECIMAL_EXPORT constexpr auto samequantumd128f(const decimal_fast128_t& lhs, const decimal_fast128_t& rhs) noexcept -> bool
 {
     #ifndef BOOST_DECIMAL_FAST_MATH
     const auto lhs_fp {fpclassify(lhs)};
@@ -1851,7 +1851,7 @@ constexpr auto samequantumd128f(const decimal_fast128_t& lhs, const decimal_fast
 // 3.6.5
 // Effects: if x is finite, returns its quantum exponent.
 // Otherwise, a domain error occurs and INT_MIN is returned.
-constexpr auto quantexpd128f(const decimal_fast128_t& x) noexcept -> int
+BOOST_DECIMAL_EXPORT constexpr auto quantexpd128f(const decimal_fast128_t& x) noexcept -> int
 {
     #ifndef BOOST_DECIMAL_FAST_MATH
     if (!isfinite(x))
