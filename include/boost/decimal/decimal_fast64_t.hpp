@@ -208,9 +208,6 @@ private:
     BOOST_DECIMAL_FORCE_INLINE friend constexpr auto fast_three_way_impl(const DecimalType& lhs, const DecimalType& rhs) noexcept -> std::partial_ordering;
     #endif
 
-    template <BOOST_DECIMAL_FAST_DECIMAL_FLOATING_TYPE DecimalType>
-    BOOST_DECIMAL_FORCE_INLINE friend constexpr auto fast_less_equal_impl(const DecimalType& lhs, const DecimalType& rhs) noexcept -> bool;
-
     template <BOOST_DECIMAL_DECIMAL_FLOATING_TYPE TargetDecimalType>
     friend constexpr auto detail::to_chars_scientific_impl(char* first, char* last, const TargetDecimalType& value, chars_format fmt) noexcept -> to_chars_result;
 

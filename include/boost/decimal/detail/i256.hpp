@@ -18,67 +18,6 @@ namespace detail {
 
 namespace impl {
 
-// This impl works regardless of intrinsics or otherwise
-BOOST_DECIMAL_CUDA_CONSTEXPR u256 u256_add_impl(const int128::uint128_t& lhs, const int128::uint128_t& rhs) noexcept
-{
-    u256 result;
-    std::uint64_t carry {};
-
-    auto sum {lhs.low + rhs.low};
-    result[0] = sum;
-    carry = (sum < lhs.low) ? 1 : 0;
-
-    sum = lhs.high + rhs.high + carry;
-    result[1] = sum;
-    result[2] = static_cast<std::uint64_t>(sum < lhs.high || (sum == lhs.high && carry));
-
-    return result;
-}
-
-} // namespace impl
-
-#if !defined(BOOST_DECIMAL_NO_CONSTEVAL_DETECTION) && defined(BOOST_DECIMAL_ADD_CARRY)
-
-BOOST_DECIMAL_CUDA_CONSTEXPR u256 u256_add(const int128::uint128_t& lhs, const int128::uint128_t& rhs) noexcept
-{
-    if (BOOST_DECIMAL_IS_CONSTANT_EVALUATED(lhs))
-    {
-        return impl::u256_add_impl(lhs, rhs);
-    }
-    else
-    {
-        unsigned long long result[3] {};
-        unsigned char carry {};
-        carry = BOOST_DECIMAL_ADD_CARRY(carry, lhs.low, rhs.low, &result[0]);
-        result[2] = static_cast<std::uint64_t>(BOOST_DECIMAL_ADD_CARRY(carry, lhs.high, rhs.high, &result[1]));
-
-        return {UINT64_C(0), result[2], result[1], result[0]};
-    }
-}
-
-#elif !defined(BOOST_DECIMAL_NO_CONSTEVAL_DETECTION) && defined(__GNUC__) && !defined(BOOST_DECIMAL_ADD_CARRY)
-
-BOOST_DECIMAL_CUDA_CONSTEXPR u256 u256_add(const int128::uint128_t& lhs, const int128::uint128_t& rhs) noexcept
-{
-    if (BOOST_DECIMAL_IS_CONSTANT_EVALUATED(lhs))
-    {
-        return impl::u256_add_impl(lhs, rhs);
-    }
-    else
-    {
-        unsigned long long result[3] {};
-        bool carry {};
-        carry = impl::add_carry_u64(carry, lhs.low, rhs.low, &result[0]);
-        result[2] = static_cast<std::uint64_t>(impl::add_carry_u64(carry, lhs.high, rhs.high, &result[1]));
-
-        return {UINT64_C(0), result[2], result[1], result[0]};
-    }
-}
-
-#endif
-
-namespace impl {
-
 BOOST_DECIMAL_CUDA_CONSTEXPR std::uint64_t sub_borrow_u64(const std::uint64_t borrow_in, const std::uint64_t a, const std::uint64_t b, std::uint64_t& result) noexcept
 {
     const auto diff {a - b};
