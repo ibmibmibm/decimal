@@ -22,6 +22,15 @@ g++ -std=c++17 -O2 -Iinclude tools/cmath_accuracy/erf_error.cpp -o erf_error
 g++ -std=c++17 -O2 -Iinclude tools/cmath_accuracy/exp_error.cpp -o exp_error
 ```
 
+The checks of the error bounds use a marked copy of the headers, in a directory that does not exist yet.
+Build them with these commands:
+
+```sh
+python3 tools/cmath_accuracy/bound_mutate.py include marked
+g++ -std=c++17 -O2 -Imarked -Itools/cmath_accuracy tools/cmath_accuracy/bound_mutants.cpp -o bound_mutants
+g++ -std=c++17 -O2 -DBOUND_MARGIN -Imarked -Itools/cmath_accuracy tools/cmath_accuracy/rounding_grid.cpp -lmpfr -lgmp -o bound_margin
+```
+
 ## Programs
 
 `rounding_grid <type> <part>` compares the results with MPFR in all five rounding modes.
@@ -41,6 +50,7 @@ The parts are:
 - `self`: wrong and right results for the checker itself, next to 0, the overflow threshold and a power of ten. For a fast type, it has only results that are out of the range.
 - `list <file>`: the inputs in a file, with a line `function|a|b|mode` for each input. The second argument is `0e0` for a function of one argument.
 A line counts as wrong if the type cannot hold an argument exactly, for example an argument with too many digits, or if a function of one argument has another second argument.
+The list has no polynomials. A `beta` line for decimal128_t with a tiny or a huge argument can take more than a minute.
 
 A result of zero must have the sign of the MPFR reference, except at a root of a polynomial, which has no sign.
 At the pole `riemann_zeta(1)`, MPFR gives infinity, and a result counts as right only if it is NaN, which the library documents.
@@ -49,14 +59,14 @@ The part `list` gives MPFR the precision to hold a large argument exactly. Next 
 For an argument that binary does not hold exactly, that sign comes from the ends of its binary interval, in the grids and in the part `list`. This is true only for a function that is monotonic there, so `sin`, `cos`, `tan`, `tgamma`, `lgamma` and `riemann_zeta` for x up to -2.7 take more bits.
 An argument in a record and in the part `list` is a number, or `nan`, `inf` or `-inf`.
 If `GRID_REC` names a file, the program writes each result that the comparison accepts to that file as `name|arguments|mode|result`.
-If the file does not open or does not get all records, the exit status is not 0.
+If the file does not open, does not get all records, or is the file of the part `list`, the exit status is not 0.
 A wrong result, a result of a fast type that has no comparison, and the results of the part `self` get no record.
 A result is inconclusive if the reference stays on a rounding boundary at the largest precision and the sign of its error is not known.
 For `beta` with an argument from 10^15 on, the reference is a series with an error of its own, so a result within that error of a boundary is also inconclusive.
 The result is wrong only if it is wrong for a value on the boundary and for values on each side of it, and the result gets no record.
 The program prints the first 8 of these results, and the part `list` marks each of them `inconclusive`.
 Integer arithmetic finds an exact value on a boundary for `log10`, `sqrt`, `cbrt` and `hypot`.
-It also finds one for `pow` with `x` equal to 1 or an exponent `P/Q`, where `|P|` is at most 10000 and `Q` is at most 1000, and for `beta` with an integer argument from 1 to 64.
+It also finds one for `pow` with `x` equal to 1 or an exponent `P/Q`, where `|P|` is at most 10000 and `Q` is at most 1000, for `beta` with an integer argument from 1 to 64, and for `ellint_1` and `ellint_2` with `k` equal to 0.
 Then the result is not inconclusive.
 A reference above two times the largest value of the type is not on a boundary, and only the overflow rules apply.
 For an infinite result, the overflow threshold is a boundary of the largest value, so the precision of the reference goes up next to it as next to other boundaries.
@@ -70,10 +80,10 @@ The last line gives the number of inconclusive results, and the number of result
 Each interval gets the Chebyshev interpolation of the lowest degree whose relative error on 201 points is below the limit of the type in the program.
 With `--float` as a second argument for `d64` or `d128`, it prints the bodies of `erf_float_mant_for` and `erf_float_table_for` in `erf.hpp` instead, which come from that table.
 
-`near_ties.py <digits> <count> <seed>` writes a file `near_<case>.txt` for each case, for the part `list` of `rounding_grid`.
 `lgamma_roots.py` prints the tables of the roots of `lgamma` in `impl/fixed_point_tables.hpp`, from roots with 130 digits.
 With `--check <fixed_point_tables.hpp>`, it compares the tables with that file, and the status is 1 if they differ.
 
+`near_ties.py <digits> <count> <seed>` writes a file `near_<case>.txt` for each case, for the part `list` of `rounding_grid`.
 The cases are the functions that are a constant plus a small term, for example `acos(x)` next to pi/2 for a small x.
 There the arguments that are next to each other give results that are very close, so a result can be much nearer to a rounding boundary than a random argument gives.
 Each line has an argument that the program solved for a rounding boundary and then rounded to the digits of the type.
@@ -91,7 +101,53 @@ The status is 1 if no case has a comparison, or if two exponents are more than o
 
 `exp_error <n>` compares the one-word digits of the first try of `exp`, `exp2`, `sinh` and `cosh` for decimal64_t with the three-word digits.
 
+`bound_mutate.py <include> <new directory>` copies the headers and marks each check of an error bound as a site.
+The file `sites.txt` in the new directory gives the number, the file and line, and the function of each site.
+The program compares the file, the function and the check of each site with `bound_sites.txt` in this directory, and stops where they differ.
+A call that moves to another function, or that the program no longer finds, thus does not change the sites without a message.
+If the change of the sites is correct, run the program again with `--update` as a third argument, which writes `bound_sites.txt`.
+If the program stops, it does not make the new directory.
+The program stops if a check in its list has no site, or if the headers do not have a text that it replaces.
+
+`bound_mutants <type> replay <record>...` reads the files that `GRID_REC` writes.
+A file that it cannot read, a line that is not a record, and a run with no record are failures.
+A record of a function that the program does not know is not a record. A name can have only the suffix `_x`, `_n` or `_large` of a grid after the name of a function.
+It runs each record again with each bound divided by 2, 4 and 16, and with the check removed, only where the site was next to a rounding boundary.
+For each site, it prints the number of results that change.
+The first line must show that no result differs without a cut, else the records do not match the headers.
+MPFR checked the records, so a changed result is a wrong result.
+
+For a fast check of the comparison and the replay, run these commands for each type:
+
+```sh
+GRID_STRICT=1 GRID_REC=short.rec ./rounding_grid d64 short
+./bound_mutants d64 replay short.rec
+```
+
+Both commands must give the status 0.
+
+`bound_mutants <type> hunt <range> <seconds> <seed>` runs random inputs in place of the records.
+`bound_mutants <type> self` checks the marks of the two checks that depend on the rounding mode.
+The ranges of `hunt` are in `bound_mutants.cpp`, and `beta_large` is the range for one argument above 10^15.
+For each input and rounding mode that a cut changes, the program prints `site|cut|range|a|b|mode|new result|result`.
+It prints the number of inputs for each site to the standard error stream.
+Fields 3 to 6 of these lines are a file for the part `list` of `rounding_grid`, which checks the results against MPFR.
+
+`bound_margin <type> <part>` is `rounding_grid` with a measure of each bound.
+If `MARGIN_OUT` names a file, the program writes `site checks skipped ratio function arguments` to that file for each site.
+If the file does not open, does not get all lines, or is the list or the file of `GRID_REC`, the exit status is not 0.
+The ratio is the largest error of the digits, divided by the bound of the site.
+The program finds the power of 10 between the digits and the exact value from their ratio, and skips a check where the digits are more than 10^-5 away from the exact value at that power.
+Such a check is of another value, such as a part of the function, or of digits that are far from the result.
+Where the program skipped each check of a site, the ratio is `unmeasured`, not 0.
+At the start, the program checks this with two made checks, and stops with the status 2 if the result is not correct.
+A ratio above 1 means that the bound is too small at those arguments only for a site that checks the digits of the result.
+A site that checks a part of the function, such as an intermediate sum within 10^-5 of the result, can have a ratio above 1 with a correct bound, because the program compares that part with the exact result.
+For such a site, `bound_mutants` gives the measure: a bound that is too small changes a result there.
+The checks of `poly_try`, `fx_near_rounding` and `fx_boundary_near` with a fraction have a bound below one unit of the digits, so their sites are `unmeasured`.
+
 ## Limits
 
 These programs measure errors at sample points, so they do not prove a bound.
+A ratio below 1 from `bound_margin` is true only for the arguments of the grid, and a site that `bound_mutants` does not change can still need its bound.
 The sweep of the polynomials for all n below 128 is not here.

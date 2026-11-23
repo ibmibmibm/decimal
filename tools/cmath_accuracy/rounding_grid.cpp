@@ -96,6 +96,17 @@ template <class T> int unit_exponent(T r)
 }
 #define MPFR1(f) [](mpfr_t o, mpfr_t a) { return f(o, a, MPFR_RNDN); }
 #define DEC1(f) [](T x) { return f(x); }
+#ifdef BOUND_MARGIN
+#include "bound_margin.hpp"
+#else
+static void margin_events(mpfr_t, const char *, const std::string &)
+{
+}
+static bool margin_report()
+{
+    return true;
+}
+#endif
 // With GRID_REC set to a file, the file gets a line for each check: name|arguments|mode|result
 static FILE *g_rec = nullptr;
 static long g_bad_total;
@@ -140,6 +151,7 @@ static long g_inconclusive, g_skipped_total;
 static bool g_say_undecided = true;
 template <class T> bool check_value(T r, mpfr_t t, int mode, const char *name, const std::string &arg, long &bad)
 {
+    margin_events(t, name, arg);
     static big_float d(check_precision), u(check_precision), mx(check_precision), mn(check_precision),
         a0(check_precision);
     // The largest and the smallest normal value, set one time: a conversion at this precision is slow
@@ -733,7 +745,9 @@ template <class T> void check_ellint(const char *tn)
                 {
                     fesetround(g_modes[m]);
                     T f = ellint_1(k, p);
+                    margin_events(oF.v, "ellint_1", as);
                     T e = ellint_2(k, p);
+                    margin_events(oE.v, "ellint_2", as);
                     fesetround(g_modes[0]);
                     ++n;
                     check_ref(f, oF.v, m, "ellint_1", as, bF,
@@ -1961,7 +1975,9 @@ template <class T> void check_near()
                 {
                     fesetround(g_modes[m]);
                     T f = ellint_1(k, p);
+                    margin_events(oF.v, "ellint_1", as);
                     T e = ellint_2(k, p);
+                    margin_events(oE.v, "ellint_2", as);
                     fesetround(g_modes[0]);
                     ++n;
                     check_ref(f, oF.v, m, "ellint_1", as, bF,
@@ -1984,7 +2000,9 @@ template <class T> void check_near()
             {
                 fesetround(g_modes[m]);
                 T f = comp_ellint_1(k);
+                margin_events(oF.v, "comp_ellint_1", as);
                 T e = comp_ellint_2(k);
+                margin_events(oE.v, "comp_ellint_2", as);
                 fesetround(g_modes[0]);
                 ++n;
                 check_ref(f, oF.v, m, "comp_ellint_1", as, bC, [&](mpfr_t o) {
@@ -2739,6 +2757,21 @@ template <class T> void check_self_cases()
         ++missed;
         printf("  self: an argument that is not valid passes\n");
     }
+#ifdef BOUND_MARGIN
+    // A line that is not valid leaves no event for the next one
+    const bool recording = boost_mut::record_events;
+    boost_mut::record_events = true;
+    boost_mut::event_count = 0;
+    std::istringstream event_lines("exp|1|1|0\n");
+    n += check_lines<T>(event_lines);
+    if (boost_mut::event_count != 0)
+    {
+        ++missed;
+        printf("  self: a line that is not valid leaves events\n");
+    }
+    boost_mut::event_count = 0;
+    boost_mut::record_events = recording;
+#endif
     g_bad_total = valid;
     printf("self n=%ld bad=%ld\n", n, missed + g_bad_total - before);
     g_bad_total += missed;
@@ -2784,9 +2817,17 @@ int main(int argc, char **argv)
                   "main|short|exact|near|ext|ell|assoc|self|list <file>");
         return 2;
     }
-    // An output file loses its lines when it opens, thus it must not be the list
+    // An output file loses its lines when it opens, thus it must not be the list or the other output
     const char *const list = w == "list" ? argv[3] : nullptr;
     const char *const rec_path = std::getenv("GRID_REC");
+#ifdef BOUND_MARGIN
+    const char *const margin_path = std::getenv("MARGIN_OUT");
+    if (margin_path && ((list && same_file(margin_path, list)) || (rec_path && same_file(margin_path, rec_path))))
+    {
+        std::printf("the file of MARGIN_OUT is the list or the file of GRID_REC: %s\n", margin_path);
+        return 2;
+    }
+#endif
     if (rec_path)
     {
         g_rec = list && same_file(rec_path, list) ? nullptr : std::fopen(rec_path, "w");
@@ -2796,6 +2837,10 @@ int main(int argc, char **argv)
             return 2;
         }
     }
+#ifdef BOUND_MARGIN
+    margin_self_test();
+    boost_mut::record_events = margin_path != nullptr;
+#endif
 #define ALL(T, n)                                                                                                      \
     if (t == n)                                                                                                        \
     {                                                                                                                  \
@@ -2828,5 +2873,6 @@ int main(int argc, char **argv)
         std::puts("the file of GRID_REC did not get all records");
     // With GRID_STRICT set, an inconclusive result also gives the status 1
     const bool strict_failed = std::getenv("GRID_STRICT") && g_inconclusive != 0;
-    return g_bad_total == 0 && !g_rec_failed && !strict_failed ? 0 : 1;
+    const bool margin_failed = !margin_report();
+    return g_bad_total == 0 && !g_rec_failed && !strict_failed && !margin_failed ? 0 : 1;
 }
