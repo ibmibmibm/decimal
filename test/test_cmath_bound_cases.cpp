@@ -3,8 +3,8 @@
 // https://www.boost.org/LICENSE_1_0.txt
 //
 // Inputs that give a wrong result if an error bound of a first try gets smaller, in all rounding modes.
-// rounding_grid, an MPFR program that is not in this repository, checked each expected value: it computes the function
-// with 500 bits, and again with 2000 bits where the value is next to a rounding boundary of the type.
+// tools/cmath_accuracy/rounding_grid.cpp checked each expected value against MPFR. The first run had 500 bits, and 2000
+// next to a rounding boundary of the type. The program now takes more bits until the side of the boundary is known.
 
 #include <boost/decimal.hpp>
 #include <boost/core/lightweight_test.hpp>
