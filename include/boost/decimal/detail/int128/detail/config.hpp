@@ -163,9 +163,10 @@ BOOST_int128EST_EXPORT using builtin_u128 = std::_Unsigned128;
 // __popcnt*, ...) therefore has to exclude GNU-mode compilers with !defined(__GNUC__).
 #ifdef __x86_64__
 
-#ifndef BOOST_DECIMAL_DETAIL_INT128_BUILD_MODULE
+// The _M_AMD64 paths call the carry intrinsics. clang-cl and MinGW take them, and MinGW defines _M_AMD64 in a header,
+// so the test is for _WIN32, which the compiler defines.
+#if !defined(BOOST_DECIMAL_DETAIL_INT128_BUILD_MODULE) && defined(_WIN32)
 #  include <x86intrin.h>
-#  include <emmintrin.h>
 #endif
 
 #  ifdef __ADX__
