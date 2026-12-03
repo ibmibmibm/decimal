@@ -55,25 +55,41 @@ struct scaled_value
 #  pragma warning(pop)
 #endif
 
-// x * 10^k for Dragonbox's k, 18 or 19 digits for a normal double; both results are exact, as they come from the
-// product and integer check of Dragonbox's compute_mul_parity, whose cache precision is proven for every double
-constexpr auto dragonbox_scaled(const std::uint64_t two_fc, const int binary_exponent) noexcept
-    -> scaled_value<std::uint64_t>
+// The double times 10^p with Digits or Digits + 1 digits and an inexact flag, by the scaling of research.swtch.com/fp.
+// Its proof holds for every double, as Dragonbox's cache is its table of 10^p; false outside the cache
+template <int Digits>
+constexpr auto unrounded_scaled(const std::uint64_t significand, const int binary_exponent,
+                                scaled_value<std::uint64_t>& result) noexcept -> bool
 {
     using binary64 = dragonbox::binary64_format;
 
-    const auto minus_k {dragonbox::floor_log10_pow2(binary_exponent) - binary64::kappa};
-    const auto cache {binary64::get_cache(minus_k)};
-    const auto beta {binary_exponent + dragonbox::floor_log2_pow10(-minus_k)};
+    const auto zeros {countl_zero(significand)};
+    const auto x {significand << zeros};
+    const auto exponent {binary_exponent - zeros};
+    const auto p {Digits - 1 - dragonbox::floor_log10_pow2(exponent + 63)};
+    if (p < binary64::min_k || p > binary64::min_k + 618)
+    {
+        return false;
+    }
 
-    const auto high {dragonbox::umul128(two_fc, cache.high)};
-    const auto low {dragonbox::umul128(two_fc, cache.low)};
-    const auto middle {high.low + low.high};
-    const auto top {high.high + static_cast<std::uint64_t>(middle < low.high)};
+    // The cache is pm0 * 2^64 - pm1 with pm0 rounded up, so x * pm0 alone is right unless its fraction is near 0
+    const auto cache {binary64::get_cache(-p)};
+    const auto pm0 {cache.high + static_cast<std::uint64_t>(cache.low != 0U)};
+    const auto shift {-(exponent + dragonbox::floor_log2_pow10(p) + 3)};
+    const auto product {dragonbox::umul128(x, pm0)};
+    auto high {product.high};
+    std::uint64_t sticky {1U};
+    if ((high & ((UINT64_C(1) << shift) - 1U)) == 0U)
+    {
+        const auto middle {dragonbox::umul128(x, 0U - cache.low).high};
+        sticky = static_cast<std::uint64_t>(product.low - middle > 1U);
+        high -= static_cast<std::uint64_t>(product.low < middle);
+    }
 
-    const auto integer_part {(top << beta) | (middle >> (64 - beta))};
-    const auto is_integer {((middle << beta) | (low.low >> (64 - beta))) == 0U};
-    return {integer_part, minus_k, !is_integer};
+    // Two bits below the last digit: the half bit, and the sticky bit
+    const auto unrounded {(high >> shift) | sticky};
+    result = {unrounded >> 2U, -p, (unrounded & 3U) != 0U};
+    return true;
 }
 
 // An unsigned integer of up to 36 32-bit limbs, enough for a double times the powers of ten used below
@@ -193,7 +209,8 @@ struct big_uint
     }
 };
 
-// x * 10^k exactly with 35 or 36 digits (log10 x is in [estimate, estimate + 1.31)), for decimal128_t and subnormals
+// x * 10^k exactly with 35 or 36 digits (log10 x is in [estimate, estimate + 1.31)), for decimal128_t and for the
+// values of the other types outside the Dragonbox cache
 constexpr auto exact_scaled(const std::uint64_t significand, const int binary_exponent) noexcept
     -> scaled_value<int128::uint128_t>
 {
@@ -424,11 +441,27 @@ BOOST_DECIMAL_CXX20_CONSTEXPR auto from_binary64(const double val) noexcept -> D
         }
     }
 
-    // Rounding needs a digit past the precision whenever the value is inexact
-    const auto scaled {dragonbox_scaled(significand * 2U, binary_exponent)};
-    if (!scaled.inexact || scaled.significand >= enough_digits)
+    BOOST_DECIMAL_IF_CONSTEXPR (is_true(precision_v<DecimalType> < 19))
     {
-        return to_decimal_type<DecimalType>(scaled.significand, scaled.exponent, scaled.inexact, sign);
+        // One digit past the precision and a sticky bit round the value
+        constexpr auto digits {precision_v<DecimalType> + 1};
+        scaled_value<std::uint64_t> value {};
+        if (unrounded_scaled<digits>(significand, binary_exponent, value))
+        {
+            if (value.significand >= pow10(static_cast<std::uint64_t>(digits)))
+            {
+                value.inexact = value.inexact || value.significand % 10U != 0U;
+                value.significand /= 10U;
+                ++value.exponent;
+            }
+            if (value.inexact &&
+                value.exponent + precision_v<DecimalType> >= std::numeric_limits<DecimalType>::min_exponent10)
+            {
+                value.exponent += fenv_round<DecimalType>(value.significand, sign, true);
+                return pack_in_range<DecimalType>(value.significand, value.exponent, sign);
+            }
+            return to_decimal_type<DecimalType>(value.significand, value.exponent, value.inexact, sign);
+        }
     }
 
     const auto exact {exact_scaled(significand, binary_exponent)};

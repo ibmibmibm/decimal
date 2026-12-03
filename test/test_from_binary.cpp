@@ -73,11 +73,24 @@ static void test_known_values()
     BOOST_TEST(same_bits(from_binary<decimal64_t>(0.07), decimal64_t {UINT64_C(7000000000000001), -17}));
     const auto min_subnormal {double_from_bits(1U)};
     BOOST_TEST(same_bits(from_binary<decimal64_t>(min_subnormal), decimal64_t {UINT64_C(4940656458412465), -339}));
+    // This subnormal double uses the last power of ten of the Dragonbox cache
+    const auto subnormal {double_from_bits(UINT64_C(0x0000200000000000))};
+    BOOST_TEST(same_bits(from_binary<decimal64_t>(subnormal), decimal64_t {UINT64_C(1738338951958751), -325}));
     BOOST_TEST(same_bits(from_binary<decimal64_t>(DBL_MAX), decimal64_t {UINT64_C(1797693134862316), 293}));
+    // Ties of the unrounded scaling go to the even digit, and an exact fraction keeps its exponent
+    BOOST_TEST(same_bits(from_binary<decimal64_t>(1000000000000000.5), decimal64_t {UINT64_C(1000000000000000), 0}));
+    BOOST_TEST(same_bits(from_binary<decimal64_t>(3000000000000001.5), decimal64_t {UINT64_C(3000000000000002), 0}));
+    BOOST_TEST(same_bits(from_binary<decimal64_t>(1.0 / 1048576.0), decimal64_t {UINT64_C(95367431640625), -20}));
 
     BOOST_TEST(same_bits(from_binary<decimal32_t>(0.1), decimal32_t {1000000U, -7}));
     BOOST_TEST(same_bits(from_binary<decimal32_t>(99.99), decimal32_t {9999000U, -5}));
     BOOST_TEST(same_bits(from_binary<decimal32_t>(1e20), decimal32_t {1000000U, 14}));
+    BOOST_TEST(same_bits(from_binary<decimal32_t>(10000005.0), decimal32_t {1000000U, 1}));
+    BOOST_TEST(same_bits(from_binary<decimal32_t>(10000015.0), decimal32_t {1000002U, 1}));
+    BOOST_TEST(same_bits(from_binary<decimal32_t>(100000050.0), decimal32_t {1000000U, 2}));
+    // These doubles need a power of ten outside the Dragonbox cache
+    BOOST_TEST(isinf(from_binary<decimal32_t>(DBL_MAX)));
+    BOOST_TEST(same_bits(from_binary<decimal32_t>(min_subnormal), decimal32_t {0U, -101}));
 
     const boost::int128::uint128_t point_one {UINT64_C(0x314DC6448D93), UINT64_C(0x3986922312364CE3)};
     const boost::int128::uint128_t max_double {UINT64_C(0x58A213CC7A4F), UINT64_C(0xFAE03C4825156FB4)};
@@ -93,6 +106,10 @@ static void test_known_values()
     const boost::int128::uint128_t near_integer {UINT64_C(0x53924496D0FB), UINT64_C(0xCA5E7EC824667FD8)};
     const auto tiny {double_from_bits(UINT64_C(0x003E78AE6EB5944E))};
     BOOST_TEST(same_bits(from_binary<decimal128_t>(tiny), decimal128_t {near_integer, -340}));
+    // An integer above 10^34 with few digits keeps the exponent closest to 0
+    const boost::int128::uint128_t integer_digits {UINT64_C(0x38D7EA4C6800), UINT64_C(0)};
+    const auto ten_to_16_times_2_to_60 {152587890625.0 * 75557863725914323419136.0};
+    BOOST_TEST(same_bits(from_binary<decimal128_t>(ten_to_16_times_2_to_60), decimal128_t {integer_digits, 1}));
 
     BOOST_TEST(same_bits(from_binary<decimal64_t>(0.1F), decimal64_t {UINT64_C(1000000014901161), -16}));
     BOOST_TEST(same_bits(from_binary<decimal32_t>(0.1F), decimal32_t {1000000U, -7}));
