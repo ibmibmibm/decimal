@@ -193,7 +193,7 @@ struct big_uint
     }
 };
 
-// x * 10^k exactly with 37 or 38 digits (log10 x is in [estimate, estimate + 1.31)), for decimal128_t and subnormals
+// x * 10^k exactly with 35 or 36 digits (log10 x is in [estimate, estimate + 1.31)), for decimal128_t and subnormals
 constexpr auto exact_scaled(const std::uint64_t significand, const int binary_exponent) noexcept
     -> scaled_value<int128::uint128_t>
 {
@@ -201,7 +201,7 @@ constexpr auto exact_scaled(const std::uint64_t significand, const int binary_ex
     constexpr std::uint32_t pow10_9 {UINT32_C(1000000000)};
 
     const auto estimate {dragonbox::floor_log10_pow2(binary_exponent + 63 - countl_zero(significand))};
-    const auto k {36 - estimate};
+    const auto k {34 - estimate};
 
     big_uint value {significand};
     bool inexact {};
