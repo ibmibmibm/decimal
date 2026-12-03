@@ -203,6 +203,27 @@ constexpr auto exact_scaled(const std::uint64_t significand, const int binary_ex
     const auto estimate {dragonbox::floor_log10_pow2(binary_exponent + 63 - countl_zero(significand))};
     const auto k {34 - estimate};
 
+    // 5^k fits in 128 bits for k up to 55, so the exact product has three words and a shift places the binary point
+    if (k >= 0 && k <= 55)
+    {
+        constexpr std::uint64_t pow5_19 {UINT64_C(19073486328125)};
+        const auto part {k > 38 ? k - 19 : k};
+        const auto pow5 {(pow10(static_cast<int128::uint128_t>(part)) >> part) * (k > 38 ? pow5_19 : UINT64_C(1))};
+        const auto low {dragonbox::umul128(significand, pow5.low)};
+        const auto high {dragonbox::umul128(significand, pow5.high) + low.high};
+        const auto shift {binary_exponent + k};
+        if (shift >= 0)
+        {
+            return {((high << 64) | low.low) << shift, -k, false};
+        }
+        if (shift > -64)
+        {
+            return {(high << (64 + shift)) | (low.low >> -shift), -k, (low.low << (64 + shift)) != 0U};
+        }
+        // The low word is the significand times an odd number, so it is not 0
+        return {high >> (-shift - 64), -k, true};
+    }
+
     big_uint value {significand};
     bool inexact {};
     if (k >= 0)

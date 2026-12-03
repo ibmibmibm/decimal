@@ -85,6 +85,9 @@ static void test_known_values()
     BOOST_TEST(same_bits(from_binary<decimal128_t>(0.1), decimal128_t {point_one, -34}));
     BOOST_TEST(same_bits(from_binary<decimal128_t>(DBL_MAX), decimal128_t {max_double, 275}));
     BOOST_TEST(same_bits(from_binary<decimal128_t>(1e20), decimal128_t {ten_to_20, 0}));
+    // The three-word product finds that this fraction is exact
+    const boost::int128::uint128_t pow5_30 {UINT64_C(0x32), UINT64_C(0x7CB2734119D3B7A9)};
+    BOOST_TEST(same_bits(from_binary<decimal128_t>(1.0 / 1073741824.0), decimal128_t {pow5_30, -30}));
 
     BOOST_TEST(same_bits(from_binary<decimal64_t>(0.1F), decimal64_t {UINT64_C(1000000014901161), -16}));
     BOOST_TEST(same_bits(from_binary<decimal32_t>(0.1F), decimal32_t {1000000U, -7}));
