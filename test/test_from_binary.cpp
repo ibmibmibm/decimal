@@ -89,6 +89,11 @@ static void test_known_values()
     const boost::int128::uint128_t pow5_30 {UINT64_C(0x32), UINT64_C(0x7CB2734119D3B7A9)};
     BOOST_TEST(same_bits(from_binary<decimal128_t>(1.0 / 1073741824.0), decimal128_t {pow5_30, -30}));
 
+    // Scaled to 36 digits, this value is within 2e-4 of an integer, so it needs the exact arithmetic
+    const boost::int128::uint128_t near_integer {UINT64_C(0x53924496D0FB), UINT64_C(0xCA5E7EC824667FD8)};
+    const auto tiny {double_from_bits(UINT64_C(0x003E78AE6EB5944E))};
+    BOOST_TEST(same_bits(from_binary<decimal128_t>(tiny), decimal128_t {near_integer, -340}));
+
     BOOST_TEST(same_bits(from_binary<decimal64_t>(0.1F), decimal64_t {UINT64_C(1000000014901161), -16}));
     BOOST_TEST(same_bits(from_binary<decimal32_t>(0.1F), decimal32_t {1000000U, -7}));
     BOOST_TEST(same_bits(from_binary<decimal64_t>(16777216.0F), decimal64_t {16777216U, 0}));
