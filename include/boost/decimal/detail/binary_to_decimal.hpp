@@ -241,6 +241,22 @@ constexpr auto exact_scaled(const std::uint64_t significand, const int binary_ex
         }
     }
 
+    // Below the cache, 5^extra first scales the significand exactly, which leaves the last cached power of ten
+    if (k > max_k)
+    {
+        const auto extra {k - max_k};
+        const auto cache {binary64::get_cache(-max_k)};
+        const auto scaled {(pow10(static_cast<int128::uint128_t>(extra)) >> extra) * significand};
+        const auto product {umul256(scaled, int128::uint128_t {cache.high, cache.low})};
+        const auto shift {127 - binary_exponent - extra - dragonbox::floor_log2_pow10(max_k)};
+        const auto fraction_mask {(int128::uint128_t {1U} << shift) - 1U};
+        const auto fraction {static_cast<int128::uint128_t>(product) & fraction_mask};
+        if (fraction > scaled && fraction < fraction_mask - scaled)
+        {
+            return {static_cast<int128::uint128_t>(product >> shift), -k, true};
+        }
+    }
+
     big_uint value {significand};
     bool inexact {};
     if (k >= 0)
