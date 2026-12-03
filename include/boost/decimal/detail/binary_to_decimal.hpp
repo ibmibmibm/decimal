@@ -336,6 +336,8 @@ BOOST_DECIMAL_CXX20_CONSTEXPR auto from_binary64(const double val) noexcept -> D
 
     // An integer, or a fraction with few binary places, is exact as its odd part times 2^shift at exponent 0, or
     // times 5^-shift at exponent shift: the exponents closest to 0 that IEEE 754 5.4.2 prefers
+    using coefficient_type = std::conditional_t<(precision_v<DecimalType> > 19), int128::uint128_t, std::uint64_t>;
+    constexpr auto max_coefficient {pow10(static_cast<coefficient_type>(precision_v<DecimalType>))};
     const auto trailing_zeros {int128::detail::countr_zero(significand)};
     const auto odd {significand >> trailing_zeros};
     const auto shift {binary_exponent + trailing_zeros};
@@ -345,14 +347,25 @@ BOOST_DECIMAL_CXX20_CONSTEXPR auto from_binary64(const double val) noexcept -> D
         {
             return pack_in_range<DecimalType>(odd << shift, 0, sign);
         }
+
+        // decimal128_t also holds a wider coefficient, which is slower to pack
+        if (is_true(precision_v<DecimalType> > 19) && shift < 128 && odd < (max_coefficient >> shift))
+        {
+            return pack_in_range<DecimalType>(static_cast<coefficient_type>(odd) << shift, 0, sign);
+        }
     }
-    else if (shift >= -19)
+    else if (shift >= (precision_v<DecimalType> > 19 ? -27 : -19))
     {
-        const auto pow5 {pow10(static_cast<std::uint64_t>(-shift)) >> -shift};
+        // 5^27 is the largest power of five below 2^64, and 10^19 the largest power of ten
+        const auto pow5 {static_cast<std::uint64_t>(pow10(static_cast<coefficient_type>(-shift)) >> -shift)};
         const auto product {dragonbox::umul128(odd, pow5)};
         if (product.high == 0U && product.low < enough_digits)
         {
             return pack_in_range<DecimalType>(product.low, shift, sign);
+        }
+        if (is_true(precision_v<DecimalType> > 19) && product < max_coefficient)
+        {
+            return pack_in_range<DecimalType>(static_cast<coefficient_type>(product), shift, sign);
         }
     }
 
