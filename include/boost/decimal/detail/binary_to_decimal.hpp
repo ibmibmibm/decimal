@@ -76,6 +76,43 @@ constexpr auto dragonbox_scaled(const std::uint64_t two_fc, const int binary_exp
     return {integer_part, minus_k, !is_integer};
 }
 
+// x * 10^p with Digits or Digits + 1 digits and a sticky bit, by the unrounded scaling of research.swtch.com/fp.
+// Its proof holds for every double, as Dragonbox's cache is its table of 10^p; false outside the cache
+template <int Digits>
+constexpr auto unrounded_scaled(const std::uint64_t significand, const int binary_exponent,
+                                scaled_value<std::uint64_t>& result) noexcept -> bool
+{
+    using binary64 = dragonbox::binary64_format;
+
+    const auto zeros {countl_zero(significand)};
+    const auto x {significand << zeros};
+    const auto exponent {binary_exponent - zeros};
+    const auto p {Digits - 1 - dragonbox::floor_log10_pow2(exponent + 63)};
+    if (p < binary64::min_k || p > binary64::min_k + 618)
+    {
+        return false;
+    }
+
+    // The cache is pm0 * 2^64 - pm1 with pm0 rounded up, so x * pm0 alone is right unless its fraction is near 0
+    const auto cache {binary64::get_cache(-p)};
+    const auto pm0 {cache.high + static_cast<std::uint64_t>(cache.low != 0U)};
+    const auto shift {-(exponent + dragonbox::floor_log2_pow10(p) + 3)};
+    const auto product {dragonbox::umul128(x, pm0)};
+    auto high {product.high};
+    std::uint64_t sticky {1U};
+    if ((high & ((UINT64_C(1) << shift) - 1U)) == 0U)
+    {
+        const auto middle {dragonbox::umul128(x, 0U - cache.low).high};
+        sticky = static_cast<std::uint64_t>(product.low - middle > 1U);
+        high -= static_cast<std::uint64_t>(product.low < middle);
+    }
+
+    // Two bits below the last digit: the half bit, and the sticky bit
+    const auto unrounded {(high >> shift) | sticky};
+    result = {unrounded >> 2U, -p, (unrounded & 3U) != 0U};
+    return true;
+}
+
 // An unsigned integer of up to 36 32-bit limbs, enough for a double times the powers of ten used below
 struct big_uint
 {
@@ -385,9 +422,6 @@ BOOST_DECIMAL_CXX20_CONSTEXPR auto from_binary64(const double val) noexcept -> D
         binary_exponent = exponent_bits - 1075;
     }
 
-    constexpr auto enough_digits {precision_v<DecimalType> < 19 ?
-                                  pow10(static_cast<std::uint64_t>(precision_v<DecimalType>)) : UINT64_MAX};
-
     // An integer, or a fraction with few binary places, is exact as its odd part times 2^shift at exponent 0, or
     // times 5^-shift at exponent shift: the exponents closest to 0 that IEEE 754 5.4.2 prefers
     using coefficient_type = std::conditional_t<(precision_v<DecimalType> > 19), int128::uint128_t, std::uint64_t>;
@@ -413,11 +447,34 @@ BOOST_DECIMAL_CXX20_CONSTEXPR auto from_binary64(const double val) noexcept -> D
         }
     }
 
-    // Rounding needs a digit past the precision whenever the value is inexact
-    const auto scaled {dragonbox_scaled(significand * 2U, binary_exponent)};
-    if (!scaled.inexact || scaled.significand >= enough_digits)
+    BOOST_DECIMAL_IF_CONSTEXPR (precision_v<DecimalType> < 19)
     {
-        return to_decimal_type<DecimalType>(scaled.significand, scaled.exponent, scaled.inexact, sign);
+        // One digit past the precision and a sticky bit round the value
+        constexpr auto digits {precision_v<DecimalType> + 1};
+        scaled_value<std::uint64_t> value {};
+        if (unrounded_scaled<digits>(significand, binary_exponent, value))
+        {
+            if (value.significand >= pow10(static_cast<std::uint64_t>(digits)))
+            {
+                value.inexact = value.inexact || value.significand % 10U != 0U;
+                value.significand /= 10U;
+                ++value.exponent;
+            }
+            if (value.inexact && value.exponent + precision_v<DecimalType> >= std::numeric_limits<DecimalType>::min_exponent10)
+            {
+                value.exponent += fenv_round<DecimalType>(value.significand, sign, true);
+                return pack_in_range<DecimalType>(value.significand, value.exponent, sign);
+            }
+            return to_decimal_type<DecimalType>(value.significand, value.exponent, value.inexact, sign);
+        }
+    }
+    else
+    {
+        const auto scaled {dragonbox_scaled(significand * 2U, binary_exponent)};
+        if (!scaled.inexact)
+        {
+            return to_decimal_type<DecimalType>(scaled.significand, scaled.exponent, false, sign);
+        }
     }
 
     const auto exact {exact_scaled(significand, binary_exponent)};
