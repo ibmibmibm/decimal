@@ -223,6 +223,24 @@ constexpr auto exact_scaled(const std::uint64_t significand, const int binary_ex
         return {high >> (-shift - 64), -k, low.low != 0U || (shift < -64 && (high << (192 + shift)) != 0U)};
     }
 
+    // Dragonbox's cache of 10^k is within one unit of its last bit, so the product is within significand of
+    // x * 10^k shifted left. Away from an integer the floor is right and the value is inexact
+    using binary64 = dragonbox::binary64_format;
+    constexpr int max_k {binary64::min_k + 618};
+    if (k >= binary64::min_k && k <= max_k)
+    {
+        const auto cache {binary64::get_cache(-k)};
+        const auto low {dragonbox::umul128(significand, cache.low)};
+        const auto high {dragonbox::umul128(significand, cache.high) + low.high};
+        const auto shift {127 - binary_exponent - dragonbox::floor_log2_pow10(k)};
+        const auto fraction_mask {(int128::uint128_t {1U} << shift) - 1U};
+        const auto fraction {((high << 64) | low.low) & fraction_mask};
+        if (fraction > significand && fraction < fraction_mask - significand)
+        {
+            return {shift >= 64 ? high >> (shift - 64) : (high << (64 - shift)) | (low.low >> shift), -k, true};
+        }
+    }
+
     big_uint value {significand};
     bool inexact {};
     if (k >= 0)
