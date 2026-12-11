@@ -37,6 +37,9 @@ For some arguments, such as small arguments of `log1p` and `acosh`, the first co
 - `pow`, `hypot`
 - `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`
 - `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`
+- `erf`, `erfc`, `tgamma`, `lgamma`
+- `beta`, `riemann_zeta`, `ellint_1`, `ellint_2`, `comp_ellint_1`, `comp_ellint_2`
+- `hermite`, `laguerre`, `assoc_laguerre`, `legendre`, `assoc_legendre`
 
 The aim is a correctly rounded result, but there is no proof for all arguments.
 A https://en.wikipedia.org/wiki/Unit_in_the_last_place[unit in the last place] (ULP) is the distance between two adjacent values of the type.
@@ -54,9 +57,9 @@ For `decimal64_t`, the lattice method also covers these arguments, and each argu
 - `sin`, `cos` and `tan` for 10^-9^ \<= |x| < 10
 
 These searches are a test of the arguments, not a proof of the error bound, and they are not in this repository.
+The polynomial functions have a limit for high degrees, see xref:cmath.adoc#cmath_spec_fun[Special Functions].
 `sqrt` and `cbrt` are correctly rounded for finite arguments in their canonical encoding, when they compute in the type of the argument.
 
-The special functions, such as `erf` and `tgamma`, do not meet the definition of correctly rounded.
 From the https://www.netlib.org/misc/intel/README.txt[Intel libdfp README]: "binary floating-point mathematical functions
 implemented for example in C or other compiler math libraries are in general
 not correctly rounded either".
