@@ -247,9 +247,8 @@ constexpr auto gamma_exp_of(const gamma_parts<N>& g) noexcept -> gamma_exp<N>
 // ln gamma(y) for 1 <= y < 10^16. Below X0, ln gamma(y) = ln gamma(y + n) - ln(y (y + 1) ... (y + n - 1)) with
 // y + n >= X0.
 template <int N>
-constexpr auto gamma_recur(fx_wide<N> y) noexcept -> gamma_parts<N>
+BOOST_DECIMAL_FORCE_INLINE constexpr auto gamma_recur_product(fx_wide<N>& y, gamma_float<N>& c) noexcept -> void
 {
-    gamma_parts<N> r {{}, {fx_one<N>(), 0, 0}, false, false};
     const std::uint64_t whole {gamma_whole(y)};
     if (whole < gamma_x0(N))
     {
@@ -272,7 +271,7 @@ constexpr auto gamma_recur(fx_wide<N> y) noexcept -> gamma_parts<N>
             fx_mul_add(fx_make_span(d.w), fx_make_span(neg_v2.w), a + b);
             auto f {gamma_normalize(d)};
             f.n2 -= 4;
-            r.c = gamma_fmul(r.c, f);
+            c = gamma_fmul(c, f);
         }
         if (k > 0U && k < n)
         {
@@ -282,14 +281,36 @@ constexpr auto gamma_recur(fx_wide<N> y) noexcept -> gamma_parts<N>
             d.w[N - 1] -= low;
             auto f {gamma_normalize(d)};
             f.n2 -= 2;
-            r.c = gamma_fmul(r.c, f);
+            c = gamma_fmul(c, f);
         }
         if (n % 2U == 1U)
         {
             --vf.n2;
-            r.c = gamma_fmul(r.c, vf);
+            c = gamma_fmul(c, vf);
         }
         y = fx_wide_add(y, fx_wide_int<N>(n));
+    }
+}
+
+// gamma_recur_product out of line, for more than three words: it returns before the Stirling series starts, so that
+// the words of the product are not below those of the series
+template <int N>
+BOOST_DECIMAL_NO_INLINE constexpr auto gamma_recur_product_far(fx_wide<N>& y, gamma_float<N>& c) noexcept -> void
+{
+    gamma_recur_product(y, c);
+}
+
+template <int N>
+constexpr auto gamma_recur(fx_wide<N> y) noexcept -> gamma_parts<N>
+{
+    gamma_parts<N> r {{}, {fx_one<N>(), 0, 0}, false, false};
+    BOOST_DECIMAL_IF_CONSTEXPR (fx_is(N > 3))
+    {
+        gamma_recur_product_far(y, r.c);
+    }
+    else
+    {
+        gamma_recur_product(y, r.c);
     }
     r.st = gamma_stirling(y);
     return r;
