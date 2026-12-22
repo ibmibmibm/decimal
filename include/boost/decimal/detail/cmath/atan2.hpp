@@ -105,25 +105,37 @@ BOOST_DECIMAL_FORCE_INLINE constexpr auto atan2_small_digits(const boost::int128
     return d - b.whole - ((rem == 0U || fx_less(f, b.frac)) ? 1U : 0U);
 }
 
-// atan2_small_digits where B is next to an integer or to rem / sx: B = A t^2 R 10^-2a for q = t 10^-a with t in
-// [0.1, 1) and R = 1/3 - q^2/5 + ..., so that B has its own precision. A tie goes down, as B is below its lead term.
-template <int N>
-BOOST_DECIMAL_NO_INLINE constexpr auto atan2_small_lead_digits(const boost::int128::uint128_t& sy, const boost::int128::uint128_t& sx, const int k, const int p) noexcept -> boost::int128::uint128_t
+// The values of atan2_small_lead: d + rem / sx is the A of atan2_small_digits, and b is B 10^2a
+struct atan2_lead
+{
+    boost::int128::uint128_t d;
+    boost::int128::uint128_t rem;
+    atan2_parts<3> b;
+};
+
+// B = A t^2 R 10^-2a for q = t 10^-a with t in [0.1, 1) and R = 1/3 - q^2/5 + ..., so that B has its own precision
+BOOST_DECIMAL_NO_INLINE constexpr auto atan2_lead_start(const boost::int128::uint128_t& sy, const boost::int128::uint128_t& sx, const int k, const int p, atan2_lead& v) noexcept -> void
 {
     using u128 = boost::int128::uint128_t;
-    const int s10 {fx_scale10(N) + (sy < sx ? 1 : 0)};
-    const auto dm {impl::div_mod(umul256(sy, pow10(static_cast<u128>(s10))), sx)};
-    const u128 d {dm.quotient.bytes[1], dm.quotient.bytes[0]};
-    const u128 rem {dm.remainder.bytes[1], dm.remainder.bytes[0]};
-    const int a {-k - (sy < sx ? 0 : 1)};
-    const auto t {decimal_ratio<N>(sy, p + (sy < sx ? 0 : 1), sx, p)};
-    const auto q {decimal_ratio<N>(sy, p - k, sx, p)};
-    const auto g {fx_mul(fx_mul(t, t), fx_horner_range<true>(fx_mul(q, q), fx_table::inv_odd, 1U, 16U, fx<N> {}))};
+    const int less {sy < sx ? 1 : 0};
+    const auto dm {impl::div_mod(umul256(sy, pow10(static_cast<u128>(fx_scale10(3) + less))), sx)};
+    v.d = u128 {dm.quotient.bytes[1], dm.quotient.bytes[0]};
+    v.rem = u128 {dm.remainder.bytes[1], dm.remainder.bytes[0]};
+    auto g {decimal_ratio<3>(sy, p - k, sx, p)};
+    g = fx_horner_range<true>(fx_mul(g, g), fx_table::inv_odd, 1U, 16U, fx<3> {});
+    const auto t {decimal_ratio<3>(sy, p + 1 - less, sx, p)};
+    g = fx_mul(fx_mul(t, t), g);
 
     // B 10^2a = d g + (rem / sx) g
-    const auto b {atan2_split(d, g, fx_mul(decimal_ratio<N>(rem, p, sx, p), g))};
-    auto w {b.whole};
-    const auto& frac {b.frac};
+    v.b = atan2_split(v.d, g, fx_mul(decimal_ratio<3>(v.rem, p, sx, p), g));
+}
+
+// d + rem / sx - B, rounded down. A tie goes down, as B is below its lead term.
+BOOST_DECIMAL_NO_INLINE constexpr auto atan2_lead_end(const boost::int128::uint128_t& sx, const int a, const int p, const atan2_lead& v) noexcept -> boost::int128::uint128_t
+{
+    using u128 = boost::int128::uint128_t;
+    auto w {v.b.whole};
+    const auto& frac {v.b.frac};
 
     // Past 38 digits the units are 10^(2a - 38) times larger, with the digits below them in low, and B is below 1
     const bool coarse {2 * a > 38};
@@ -134,7 +146,7 @@ BOOST_DECIMAL_NO_INLINE constexpr auto atan2_small_lead_digits(const boost::int1
     auto whole {w / unit};
     const auto part {w - whole * unit};
     // rem / sx in the same units, as an integer and a fraction
-    const auto fm {impl::div_mod(umul256(rem, unit), sx)};
+    const auto fm {impl::div_mod(umul256(v.rem, unit), sx)};
     u128 f_rem {fm.remainder.bytes[1], fm.remainder.bytes[0]};
     bool above {part > u128 {fm.quotient.bytes[1], fm.quotient.bytes[0]}};
     bool equal {part == u128 {fm.quotient.bytes[1], fm.quotient.bytes[0]}};
@@ -145,16 +157,32 @@ BOOST_DECIMAL_NO_INLINE constexpr auto atan2_small_lead_digits(const boost::int1
         equal = low == u128 {fl.quotient.bytes[1], fl.quotient.bytes[0]};
         f_rem = u128 {fl.remainder.bytes[1], fl.remainder.bytes[0]};
     }
-    fx<N> f_frac {decimal_ratio<N>(f_rem, p, sx, p)};
+    auto f_frac {decimal_ratio<3>(f_rem, p, sx, p)};
     // The error of the sum is below 2^-56 units
-    f_frac.w[N - 1] += 64U;
-    bool borrow {rem == 0U || above || (equal && fx_less(f_frac, frac))};
-    if (!coarse && whole != 0U && part == 0U && frac.w[N - 1] < 64U)
+    f_frac.w[2] += 64U;
+    bool borrow {v.rem == 0U || above || (equal && fx_less(f_frac, frac))};
+    if (!coarse && whole != 0U && part == 0U && frac.w[2] < 64U)
     {
         --whole;
         borrow = true;
     }
-    return d - whole - (borrow ? 1U : 0U);
+    return v.d - whole - (borrow ? 1U : 0U);
+}
+
+// atan2(y, x) for x > 0 and a small q where B of atan2_small_digits is next to an integer or to rem / sx
+template <typename T>
+BOOST_DECIMAL_NO_INLINE constexpr auto atan2_small_lead(const T y, const T x) noexcept -> T
+{
+    constexpr int p {std::numeric_limits<T>::digits10};
+    int ey {};
+    const auto sy {static_cast<boost::int128::uint128_t>(frexp10(y, &ey))};
+    int ex {};
+    const auto sx {static_cast<boost::int128::uint128_t>(frexp10(x, &ex))};
+    const int k {ey - ex};
+    const int less {sy < sx ? 1 : 0};
+    atan2_lead v {};
+    atan2_lead_start(sy, sx, k, p, v);
+    return fx_round<T>(atan2_lead_end(sx, less - k - 1, p, v), k - fx_scale10(3) - less, signbit(y));
 }
 
 // atan2(y, x) for x > 0 and a tiny q = |y / x| = (sy / sx) * 10^k: atan(q) is below A = q * 10^(s10 - k) by less than
@@ -193,9 +221,12 @@ constexpr auto atan2_near_boundary(const boost::int128::uint128_t& digits, const
     return r < w || r > m - w;
 }
 
-// atan2(y, x) for finite y and x, both not zero, rounded once in the current mode
+// The step that atan2_words leaves to its caller
+enum class atan2_step { none, atan, lead, wide };
+
+// atan2(y, x) for finite y and x, both not zero, rounded once in the current mode, or in next the step that decides
 template <typename T>
-constexpr auto atan2_fixed(const T y, const T x) noexcept -> T
+BOOST_DECIMAL_NO_INLINE constexpr auto atan2_words(const T y, const T x, atan2_step& next) noexcept -> T
 {
     constexpr int p {std::numeric_limits<T>::digits10};
     constexpr int words {fx_words(p)};
@@ -208,7 +239,8 @@ constexpr auto atan2_fixed(const T y, const T x) noexcept -> T
     const bool xneg {signbit(x)};
     if (!xneg && ex == 1 - p && sx == pow10(static_cast<boost::int128::uint128_t>(p - 1)))
     {
-        return atan(y);
+        next = atan2_step::atan;
+        return T {};
     }
 
     // q = |y / x| = (sy / sx) * 10^k
@@ -256,18 +288,20 @@ constexpr auto atan2_fixed(const T y, const T x) noexcept -> T
         // B, or a short q puts B next to an integer or to rem / sx: B then takes its own precision.
         constexpr int last {words == 3 ? 3 : 2};
         int s10 {};
-        auto digits {atan2_small_digits<last>(sy, sx, k, p, false, s10)};
+        const auto digits {atan2_small_digits<last>(sy, sx, k, p, false, s10)};
         BOOST_DECIMAL_IF_CONSTEXPR (fx_is(words == 3))
         {
             // For q >= 10^-15, y / x can put B closer to rem / sx than three words tell
             if (k >= -14 && fx_near_boundary(digits, 2U))
             {
-                return atan2_wide<T>(sy, sx, k, false, yneg);
+                next = atan2_step::wide;
+                return T {};
             }
         }
         if (words == 3 ? fx_near_boundary(digits, 2U) : atan2_near_boundary(digits, p))
         {
-            digits = atan2_small_lead_digits<3>(sy, sx, k, p);
+            next = atan2_step::lead;
+            return T {};
         }
         return fx_round<T>(digits, k - s10, yneg);
     }
@@ -294,7 +328,12 @@ constexpr auto atan2_fixed(const T y, const T x) noexcept -> T
             const auto g {atan_small_factor(decimal_ratio<3>(num, p + (num < den ? 0 : 1), den, p), a)};
             const auto digits {pi_digits(flat, g, a, !flat && xneg)};
             // A q below 10^-38 leaves the digits of pi/2 and pi, which are not next to a rounding boundary
-            return fx_near_boundary(digits, 2U) && a <= 37 ? atan2_wide<T>(sy, sx, k, xneg, yneg) : fx_round<T>(digits, -37, yneg);
+            if (fx_near_boundary(digits, 2U) && a <= 37)
+            {
+                next = atan2_step::wide;
+                return T {};
+            }
+            return fx_round<T>(digits, -37, yneg);
         }
     }
     // Three words also for decimal64_t: next to pi/2 or pi, y / x puts the result closer to a tie than two words tell.
@@ -317,10 +356,36 @@ constexpr auto atan2_fixed(const T y, const T x) noexcept -> T
     {
         if (fx_near_boundary(digits, 2U))
         {
-            return atan2_wide<T>(sy, sx, k, xneg, yneg);
+            next = atan2_step::wide;
+            return T {};
         }
     }
     return fx_round<T>(digits, exp10, neg);
+}
+
+// atan2(y, x) for finite y and x, both not zero, rounded once in the current mode. The rare steps run after
+// atan2_words to use less stack.
+template <typename T>
+constexpr auto atan2_fixed(const T y, const T x) noexcept -> T
+{
+    auto next {atan2_step::none};
+    const auto r {atan2_words(y, x, next)};
+    if (next == atan2_step::none)
+    {
+        return r;
+    }
+    if (next == atan2_step::atan)
+    {
+        return atan(y);
+    }
+    BOOST_DECIMAL_IF_CONSTEXPR (fx_is(fx_words(std::numeric_limits<T>::digits10) == 3))
+    {
+        if (next == atan2_step::wide)
+        {
+            return atan2_wide(y, x);
+        }
+    }
+    return atan2_small_lead(y, x);
 }
 
 } // namespace atan_detail

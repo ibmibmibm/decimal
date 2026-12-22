@@ -26,9 +26,9 @@ namespace detail {
 
 namespace atan_detail {
 
-// acos of x not NaN, rounded once in the current mode
+// acos of x not NaN, rounded once in the current mode, or wide where six words decide
 template <typename T>
-constexpr auto acos_fixed(const T x) noexcept -> T
+BOOST_DECIMAL_NO_INLINE constexpr auto acos_words(const T x, bool& wide) noexcept -> T
 {
     constexpr int p {std::numeric_limits<T>::digits10};
     constexpr int words {fx_words(p)};
@@ -116,11 +116,28 @@ constexpr auto acos_fixed(const T x) noexcept -> T
         int exp10 {};
         std::uint64_t rest {};
         const auto digits {fx_wide_digits(fx_widen(neg ? fx_sub(fx_top<words>(fx_table::pi), theta) : theta), neg3, exp10, rest)};
-        return fx_near_rounding(digits, rest, fx_wide_window) ? asin_wide<T>(sig, e, neg, true) : fx_round<T>(digits, exp10, neg3);
+        wide = fx_near_rounding(digits, rest, fx_wide_window);
+        return wide ? T {} : fx_round<T>(digits, exp10, neg3);
     }
     else
     {
         return fx_wide_round<T, words>(fx_widen(neg ? fx_sub(fx_top<words>(fx_table::pi), theta) : theta), false);
+    }
+}
+
+// acos of x not NaN, rounded once in the current mode. The six words run after acos_words to use less stack.
+template <typename T>
+constexpr auto acos_fixed(const T x) noexcept -> T
+{
+    bool wide {false};
+    BOOST_DECIMAL_IF_CONSTEXPR (fx_is(fx_words(std::numeric_limits<T>::digits10) == 3))
+    {
+        const auto r {acos_words(x, wide)};
+        return wide ? asin_wide(x, true) : r;
+    }
+    else
+    {
+        return acos_words(x, wide);
     }
 }
 

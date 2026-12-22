@@ -143,36 +143,48 @@ constexpr auto asin_value(const boost::int128::uint128_t& sig, const int e, cons
     return is_small != comp ? a : fx_sub(fx_top<N>(fx_table::half_pi), a);
 }
 
-// asin(|x|), or with comp acos(|x|), in six words for x = sig * 10^e with 1/256 <= |x| < 1, rounded once: the atan of
-// a / b or of b / a for a = sig and b = sqrt(10^(-2e) - sig^2), with 10^(-2e) - sig^2 = (10^-e - sig) (10^-e + sig)
-// exact. acos of a negative x is pi less the value.
-template <typename T>
-BOOST_DECIMAL_NO_INLINE constexpr auto asin_wide(const boost::int128::uint128_t& sig, const int e, const bool neg, const bool comp) noexcept -> T
+// sig and sqrt(10^(-2e) - sig^2) over a common power of two in six words, with the smaller one in a. True for a = sig.
+BOOST_DECIMAL_NO_INLINE constexpr auto asin_wide_sides(const boost::int128::uint128_t& sig, const int e, fx<6>& a, fx<6>& b) noexcept -> bool
 {
+    // 10^(-2e) - sig^2 = (10^-e - sig) (10^-e + sig) is exact
     const auto one {pow10(static_cast<boost::int128::uint128_t>(-e))};
     const auto d {umul256(one - sig, one + sig)};
-    const fx<6> dv {{d.bytes[0], d.bytes[1], d.bytes[2], d.bytes[3], 0U, 0U}};
+    b = fx<6> {{d.bytes[0], d.bytes[1], d.bytes[2], d.bytes[3], 0U, 0U}};
 
     // sqrt(d * 2^t) * 2^191 for an even t, and sig * 2^(t / 2 + 191), both lowered where sig is the larger one
-    const int t {(fx_countl_zero(dv) - 2) & ~1};
+    const int t {(fx_countl_zero(b) - 2) & ~1};
     const int sa {t / 2 + 191};
-    const fx<6> sv {{sig.low, sig.high, 0U, 0U, 0U, 0U}};
-    const int la {384 - fx_countl_zero(sv) + sa};
+    a = fx<6> {{sig.low, sig.high, 0U, 0U, 0U, 0U}};
+    const int la {384 - fx_countl_zero(a) + sa};
     const int over {la > 381 ? la - 381 : 0};
-    const auto a {fx_shift(sv, sa - over)};
-    const auto b {fx_shift(fx_sqrt(fx_shift(dv, t)), -over)};
+    a = fx_shift(a, sa - over);
+    b = fx_shift(fx_sqrt(fx_shift(b, t)), -over);
 
     const bool flat {fx_less(a, b)};
-    auto theta {atan_wide_quotient(flat ? a : b, flat ? b : a)};
-    if (flat == comp)
+    if (!flat)
     {
-        theta = fx_sub(atan2_join(fx_table::half_pi, fx_table::half_pi_low), theta);
+        const auto c {a};
+        a = b;
+        b = c;
     }
-    if (comp && neg)
-    {
-        theta = fx_sub(atan2_join(fx_table::pi, fx_table::pi_low), theta);
-    }
-    return fx_wide_round<T, 6>(fx_widen(theta), !comp && neg);
+    return flat;
+}
+
+// asin(|x|), or with comp acos(|x|), in six words for 1/256 <= |x| < 1, rounded once, as the atan of a quotient of
+// the two sides
+template <typename T>
+BOOST_DECIMAL_NO_INLINE constexpr auto asin_wide(const T x, const bool comp) noexcept -> T
+{
+    int e {};
+    const auto sig {static_cast<boost::int128::uint128_t>(frexp10(x, &e))};
+    const bool neg {signbit(x)};
+    fx<6> a {};
+    fx<6> b {};
+    const bool flat {asin_wide_sides(sig, e, a, b)};
+    // acos of a negative x is pi less the value, and asin takes the sign of x
+    const bool from_half_pi {flat == comp};
+    const bool from_pi {comp && neg};
+    return atan_wide_round<T>(atan_wide_quotient(a, b), from_half_pi, from_pi, !comp && neg);
 }
 
 // Whether |x| = 1 for x = sig * 10^e with p digits and e + p > 0
@@ -181,9 +193,9 @@ constexpr auto asin_is_one(const boost::int128::uint128_t& sig, const int e, con
     return e + p == 1 && sig == pow10(static_cast<boost::int128::uint128_t>(p - 1));
 }
 
-// asin of x != 0 and not NaN, rounded once in the current mode
+// asin of x != 0 and not NaN, rounded once in the current mode, or wide where six words decide
 template <typename T>
-constexpr auto asin_fixed(const T x) noexcept -> T
+BOOST_DECIMAL_NO_INLINE constexpr auto asin_words(const T x, bool& wide) noexcept -> T
 {
     constexpr int p {std::numeric_limits<T>::digits10};
     constexpr int words {fx_words(p)};
@@ -252,11 +264,28 @@ constexpr auto asin_fixed(const T x) noexcept -> T
         int exp10 {};
         std::uint64_t rest {};
         const auto digits {fx_wide_digits(fx_widen(asin_value<words>(sig, e, p, false)), neg3, exp10, rest)};
-        return fx_near_rounding(digits, rest, fx_wide_window) ? asin_wide<T>(sig, e, neg, false) : fx_round<T>(digits, exp10, neg3);
+        wide = fx_near_rounding(digits, rest, fx_wide_window);
+        return wide ? T {} : fx_round<T>(digits, exp10, neg3);
     }
     else
     {
         return fx_wide_round<T, words>(fx_widen(asin_value<words>(sig, e, p, false)), neg);
+    }
+}
+
+// asin of x != 0 and not NaN, rounded once in the current mode. The six words run after asin_words to use less stack.
+template <typename T>
+constexpr auto asin_fixed(const T x) noexcept -> T
+{
+    bool wide {false};
+    BOOST_DECIMAL_IF_CONSTEXPR (fx_is(fx_words(std::numeric_limits<T>::digits10) == 3))
+    {
+        const auto r {asin_words(x, wide)};
+        return wide ? asin_wide(x, false) : r;
+    }
+    else
+    {
+        return asin_words(x, wide);
     }
 }
 

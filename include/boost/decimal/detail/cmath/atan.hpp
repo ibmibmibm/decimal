@@ -7,6 +7,8 @@
 #define BOOST_DECIMAL_DETAIL_CMATH_ATAN_HPP
 
 #include <boost/decimal/fwd.hpp> // NOLINT(llvm-include-order)
+#include <boost/decimal/detail/check_non_finite.hpp>
+#include <boost/decimal/detail/cmath/fpclassify.hpp>
 #include <boost/decimal/detail/cmath/frexp10.hpp>
 #include <boost/decimal/detail/cmath/impl/fixed_point.hpp>
 #include <boost/decimal/detail/concepts.hpp>
@@ -161,21 +163,27 @@ constexpr auto atan2_join(const fx<3>& top, const fx<3>& low) noexcept -> fx<6>
     return {{low.w[0], low.w[1], low.w[2], top.w[0], top.w[1], top.w[2]}};
 }
 
-// atan(a / b) in six words for 0 <= a <= b: atan_quotient with 32 terms of the series, enough for q^2 <= 2^-12
-BOOST_DECIMAL_NO_INLINE constexpr auto atan_wide_quotient(fx<6> a, fx<6> b) noexcept -> fx<6>
+// The start of atan_quotient in six words: the a and b of q = a / b there, i, and whether c = i/32 is above the quotient
+BOOST_DECIMAL_NO_INLINE constexpr auto atan_wide_reduce(fx<6>& a, fx<6>& b, std::size_t& i) noexcept -> bool
 {
     const int s {fx_countl_zero(b) - 2};
     b = fx_shift(b, s);
     a = fx_shift(a, s);
 
-    const auto i {atan_index(a, b)};
+    i = atan_index(a, b);
     const auto cb {fx_mul_shr(b, i, 5U)};
     const bool under {fx_less(a, cb)};
-    const auto n {under ? fx_sub(cb, a) : fx_sub(a, cb)};
-    const auto den {fx_add(b, fx_mul_shr(a, i, 5U))};
-    const auto d {static_cast<unsigned>(countl_zero(den.w[5]) - 1)};
-    const auto q {d == 0U ? fx_div(n, den) : fx_div(fx_shl(n, d), fx_shl(den, d))};
+    b = fx_add(b, fx_mul_shr(a, i, 5U));
+    a = under ? fx_sub(cb, a) : fx_sub(a, cb);
+    const int d {countl_zero(b.w[5]) - 1};
+    a = fx_shift(a, d);
+    b = fx_shift(b, d);
+    return under;
+}
 
+// atan(c) +- atan(q) for c = i/32, with 32 terms of the series, enough for q^2 <= 2^-12
+BOOST_DECIMAL_NO_INLINE constexpr auto atan_wide_series(const fx<6>& q, const std::size_t i, const bool under) noexcept -> fx<6>
+{
     const auto t {fx_mul(q, q)};
     fx<6> series {};
     for (std::uint64_t j {32U}; j-- > 0U;)
@@ -187,16 +195,20 @@ BOOST_DECIMAL_NO_INLINE constexpr auto atan_wide_quotient(fx<6> a, fx<6> b) noex
     return under ? fx_sub(c, r) : fx_add(c, r);
 }
 
-// atan2 in six words, rounded once, for decimal128_t where three words leave the digits next to a rounding boundary:
-// two free significands put y / x that close to it. q = num / (den * 10^j) <= 1 with j <= 38, as in atan_quotient.
-template <typename T>
-BOOST_DECIMAL_NO_INLINE constexpr auto atan2_wide(const boost::int128::uint128_t& sy, const boost::int128::uint128_t& sx, const int k, const bool xneg, const bool yneg) noexcept -> T
+// atan(a / b) in six words for 0 <= a <= b, which it changes. The parts run one after the other to use less stack.
+BOOST_DECIMAL_NO_INLINE constexpr auto atan_wide_quotient(fx<6>& a, fx<6>& b) noexcept -> fx<6>
 {
-    const bool flat {k < 0 || (k == 0 && sy <= sx)};
-    const auto& num {flat ? sy : sx};
-    const auto wide_den {umul256(flat ? sx : sy, pow10(static_cast<boost::int128::uint128_t>(flat ? -k : k)))};
-    auto theta {atan_wide_quotient(fx<6> {{num.low, num.high, 0U, 0U, 0U, 0U}}, fx<6> {{wide_den.bytes[0], wide_den.bytes[1], wide_den.bytes[2], wide_den.bytes[3], 0U, 0U}})};
-    if (!flat)
+    std::size_t i {};
+    const bool under {atan_wide_reduce(a, b, i)};
+    a = fx_div(a, b);
+    return atan_wide_series(a, i, under);
+}
+
+// theta, or with comp pi/2 - theta, and with xneg pi less that, rounded once from six words
+template <typename T>
+BOOST_DECIMAL_NO_INLINE constexpr auto atan_wide_round(fx<6> theta, const bool comp, const bool xneg, const bool neg) noexcept -> T
+{
+    if (comp)
     {
         theta = fx_sub(atan2_join(fx_table::half_pi, fx_table::half_pi_low), theta);
     }
@@ -204,12 +216,30 @@ BOOST_DECIMAL_NO_INLINE constexpr auto atan2_wide(const boost::int128::uint128_t
     {
         theta = fx_sub(atan2_join(fx_table::pi, fx_table::pi_low), theta);
     }
-    return fx_wide_round<T, 6>(fx_widen(theta), yneg);
+    return fx_wide_round<T, 6>(fx_widen(theta), neg);
 }
 
-// atan of a finite x != 0, rounded once in the current mode
+// atan2(y, x) in six words, rounded once, for decimal128_t where three words leave the digits next to a rounding boundary:
+// two free significands put y / x that close to it. q = num / (den * 10^j) <= 1 with j <= 38, as in atan_quotient.
 template <typename T>
-constexpr auto atan_fixed(const T x) noexcept -> T
+BOOST_DECIMAL_NO_INLINE constexpr auto atan2_wide(const T y, const T x) noexcept -> T
+{
+    int ey {};
+    const auto sy {static_cast<boost::int128::uint128_t>(frexp10(y, &ey))};
+    int ex {};
+    const auto sx {static_cast<boost::int128::uint128_t>(frexp10(x, &ex))};
+    const int k {ey - ex};
+    const bool flat {k < 0 || (k == 0 && sy <= sx)};
+    const auto& num {flat ? sy : sx};
+    const auto wide_den {umul256(flat ? sx : sy, pow10(static_cast<boost::int128::uint128_t>(flat ? -k : k)))};
+    fx<6> a {{num.low, num.high, 0U, 0U, 0U, 0U}};
+    fx<6> b {{wide_den.bytes[0], wide_den.bytes[1], wide_den.bytes[2], wide_den.bytes[3], 0U, 0U}};
+    return atan_wide_round<T>(atan_wide_quotient(a, b), !flat, signbit(x), signbit(y));
+}
+
+// atan of a finite x != 0, rounded once in the current mode, or wide where six words decide
+template <typename T>
+BOOST_DECIMAL_NO_INLINE constexpr auto atan_words(const T x, bool& wide) noexcept -> T
 {
     constexpr int p {std::numeric_limits<T>::digits10};
     constexpr int words {fx_words(p)};
@@ -295,19 +325,35 @@ constexpr auto atan_fixed(const T x) noexcept -> T
         {
             const auto g {atan_small_factor(decimal_ratio<3>(1U, 2, sig, p), e + p - 2)};
             const auto digits {pi_digits(false, g, e + p - 2, false)};
-            return fx_near_boundary(digits, 2U) && e + p <= 39 ? atan2_wide<T>(sig, pow10(static_cast<boost::int128::uint128_t>(p - 1)), e + p - 1, false, neg)
-                                                                 : fx_round<T>(digits, -37, neg);
+            wide = fx_near_boundary(digits, 2U) && e + p <= 39;
+            return wide ? T {} : fx_round<T>(digits, -37, neg);
         }
         bool neg3 {neg};
         int exp10 {};
         std::uint64_t rest {};
         const auto digits {fx_wide_digits(fx_widen(atan_value<words>(sig, e, p)), neg3, exp10, rest)};
-        return fx_near_rounding(digits, rest, fx_wide_window) ? atan2_wide<T>(sig, pow10(static_cast<boost::int128::uint128_t>(p - 1)), e + p - 1, false, neg)
-                                                              : fx_round<T>(digits, exp10, neg3);
+        wide = fx_near_rounding(digits, rest, fx_wide_window);
+        return wide ? T {} : fx_round<T>(digits, exp10, neg3);
     }
     else
     {
         return fx_wide_round<T, words>(fx_widen(atan_value<words>(sig, e, p)), neg);
+    }
+}
+
+// atan of a finite x != 0, rounded once in the current mode. The six words run after atan_words to use less stack.
+template <typename T>
+constexpr auto atan_fixed(const T x) noexcept -> T
+{
+    bool wide {false};
+    BOOST_DECIMAL_IF_CONSTEXPR (fx_is(fx_words(std::numeric_limits<T>::digits10) == 3))
+    {
+        const auto r {atan_words(x, wide)};
+        return wide ? atan2_wide(x, T {1}) : r;
+    }
+    else
+    {
+        return atan_words(x, wide);
     }
 }
 
