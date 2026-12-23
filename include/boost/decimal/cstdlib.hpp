@@ -33,7 +33,7 @@ namespace detail {
 
 // Tells if the zero value comes from a number with a nonzero digit
 template <typename TargetDecimalType>
-inline auto is_underflow(const TargetDecimalType& value, const char* str, const char* const last) noexcept -> bool
+inline auto is_underflow(const TargetDecimalType& value, const char* str, const char* const last, const chars_format fmt) noexcept -> bool
 {
     if (value != TargetDecimalType{0})
     {
@@ -45,12 +45,12 @@ inline auto is_underflow(const TargetDecimalType& value, const char* str, const 
         ++str;
     }
 
-    return str != last && *str >= '1' && *str <= '9';
+    return str != last && is_significand_char(*str, fmt);
 }
 
 // 3.8.2
 template <typename TargetDecimalType, typename charT>
-inline auto strtod_calculation(const charT* str, charT** endptr, const char* number, const std::size_t str_length, const std::size_t removed) noexcept -> TargetDecimalType
+inline auto strtod_calculation(const charT* str, charT** endptr, const char* number, const std::size_t str_length, const std::size_t removed, const chars_format fmt) noexcept -> TargetDecimalType
 {
     // Strtod allows leading whitespace characters, as isspace in the C locale
     auto first {number};
@@ -68,9 +68,9 @@ inline auto strtod_calculation(const charT* str, charT** endptr, const char* num
     }
 
     TargetDecimalType d {};
-    const auto r {from_chars_general_impl<TargetDecimalType, range_check::overflow>(first, number + str_length, d, chars_format::general)};
+    const auto r {from_chars_general_impl<TargetDecimalType, range_check::overflow>(first, number + str_length, d, fmt)};
     const bool overflow {r.ec == std::errc::result_out_of_range};
-    if (overflow || (r && is_underflow(d, first, r.ptr)))
+    if (overflow || (r && is_underflow(d, first, r.ptr, fmt)))
     {
         errno = ERANGE;
     }
@@ -83,7 +83,7 @@ inline auto strtod_calculation(const charT* str, charT** endptr, const char* num
     if (endptr != nullptr)
     {
         // Without a conversion, endptr is str (C 7.24.1.5). A number that was read ends after the integer
-        // part, so all the removed separators are before its end
+        // part, so all the removed characters are before its end
         *endptr = const_cast<charT*>(r || overflow ? str + (r.ptr - number) + removed : str);
     }
 
@@ -91,9 +91,9 @@ inline auto strtod_calculation(const charT* str, charT** endptr, const char* num
 }
 
 // Copies the number as the C locale writes it: as char, without the separators between digits
-// of the integer part, and with a '.' point after that part
+// of the integer part, without the prefix of a hex number, and with a '.' point after that part
 template <typename TargetDecimalType, typename charT>
-inline auto strtod_converted(const charT* str, charT** endptr, const std::size_t str_length, const std::size_t integer_end, const char separator, const char point) noexcept -> TargetDecimalType
+inline auto strtod_converted(const charT* str, charT** endptr, const std::size_t str_length, const std::size_t integer_end, const std::size_t hex_prefix, const char separator, const char point) noexcept -> TargetDecimalType
 {
     // A number that does not fit into the stack buffer gets a buffer from new(std::nothrow)
     char stack_buffer[1024U];
@@ -133,7 +133,13 @@ inline auto strtod_converted(const charT* str, charT** endptr, const std::size_t
     }
     buffer[length] = '\0';
 
-    // The separators are all before the point
+    if (hex_prefix != 0U)
+    {
+        length -= 2U;
+        std::memmove(buffer + hex_prefix - 1U, buffer + hex_prefix + 1U, length - hex_prefix + 2U);
+    }
+
+    // The removed characters are all before the point
     const auto removed {str_length - length};
     const auto point_pos {integer_end - removed};
     if (point_pos < length && buffer[point_pos] == point)
@@ -141,7 +147,7 @@ inline auto strtod_converted(const charT* str, charT** endptr, const std::size_t
         buffer[point_pos] = '.';
     }
 
-    return strtod_calculation<TargetDecimalType>(str, endptr, buffer, length, removed);
+    return strtod_calculation<TargetDecimalType>(str, endptr, buffer, length, removed, hex_prefix != 0U ? chars_format::hex : chars_format::general);
 }
 
 template <typename TargetDecimalType>
@@ -163,16 +169,17 @@ inline auto strtod_impl(const char* str, char** endptr) noexcept -> TargetDecima
     const std::numpunct<char>& np = std::use_facet<std::numpunct<char>>(loc);
     char separator {};
     std::size_t integer_end {};
-    const auto str_length {number_length(str, np, separator, integer_end)};
+    std::size_t hex_prefix {};
+    const auto str_length {number_length(str, np, separator, integer_end, hex_prefix)};
     const auto point {np.decimal_point()};
 
-    // Without a separator, a '.' point needs no conversion, so the number is read in place
-    if (separator == '\0' && point == '.')
+    // Without a separator and a prefix, a '.' point needs no conversion, so the number is read in place
+    if (separator == '\0' && hex_prefix == 0U && point == '.')
     {
-        return strtod_calculation<TargetDecimalType>(str, endptr, str, str_length, 0U);
+        return strtod_calculation<TargetDecimalType>(str, endptr, str, str_length, 0U, chars_format::general);
     }
 
-    return strtod_converted<TargetDecimalType>(str, endptr, str_length, integer_end, separator, point);
+    return strtod_converted<TargetDecimalType>(str, endptr, str_length, integer_end, hex_prefix, separator, point);
 }
 
 // 3.9.2
@@ -193,9 +200,10 @@ inline auto wcstod_impl(const wchar_t* str, wchar_t** endptr) noexcept -> Target
     const std::numpunct<char>& np = std::use_facet<std::numpunct<char>>(loc);
     char separator {};
     std::size_t integer_end {};
-    const auto str_length {number_length(str, np, separator, integer_end)};
+    std::size_t hex_prefix {};
+    const auto str_length {number_length(str, np, separator, integer_end, hex_prefix)};
 
-    return strtod_converted<TargetDecimalType>(str, endptr, str_length, integer_end, separator, np.decimal_point());
+    return strtod_converted<TargetDecimalType>(str, endptr, str_length, integer_end, hex_prefix, separator, np.decimal_point());
 }
 
 } //namespace detail

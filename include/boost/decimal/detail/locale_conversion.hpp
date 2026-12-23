@@ -6,6 +6,7 @@
 #define BOOST_DECIMAL_DETAIL_LOCALE_CONVERSION_HPP
 
 #include <boost/decimal/detail/config.hpp>
+#include <boost/decimal/detail/parser.hpp>
 
 #ifndef BOOST_DECIMAL_BUILD_MODULE
 #include <algorithm>
@@ -200,9 +201,10 @@ inline auto remove_separators(char* text, std::size_t& size, const std::string& 
 }
 
 // The length of the characters of str that can belong to a number. Gives the separator if str has one
-// between digits of the integer part, else '\0', and the end of the integer part
+// between digits of the integer part, else '\0', and the end of the integer part. For a hex number, gives the
+// position of the x, else 0
 template <typename charT>
-auto number_length(const charT* str, const std::numpunct<char>& np, char& separator, std::size_t& integer_end) noexcept -> std::size_t
+auto number_length(const charT* str, const std::numpunct<char>& np, char& separator, std::size_t& integer_end, std::size_t& hex_prefix) noexcept -> std::size_t
 {
     using unsigned_type = std::make_unsigned_t<charT>;
 
@@ -210,6 +212,7 @@ auto number_length(const charT* str, const std::numpunct<char>& np, char& separa
     const auto sep {static_cast<unsigned char>(locale_sep)};
     const auto point {static_cast<unsigned char>(np.decimal_point())};
     separator = '\0';
+    hex_prefix = 0U;
 
     std::size_t i {};
     while (str[i] == ' ' || (str[i] >= '\t' && str[i] <= '\r'))
@@ -227,6 +230,37 @@ auto number_length(const charT* str, const std::numpunct<char>& np, char& separa
             ++i;
         }
     }};
+
+    if (str[i] == '0' && (str[i + 1U] == 'x' || str[i + 1U] == 'X'))
+    {
+        const auto skip_hex_digits {[str](std::size_t n) noexcept
+        {
+            while (static_cast<unsigned_type>(str[n]) < 128U && is_hex_char(static_cast<char>(str[n])))
+            {
+                ++n;
+            }
+            return n;
+        }};
+        auto end {skip_hex_digits(i + 2U)};
+        const auto digits_end {end};
+        const auto hex_point {point != 0U && static_cast<unsigned_type>(str[end]) == point};
+        end = hex_point ? skip_hex_digits(end + 1U) : end;
+
+        // Without a hex digit, the number is the 0 before the x
+        if (end > i + 2U + static_cast<std::size_t>(hex_point))
+        {
+            hex_prefix = i + 1U;
+            integer_end = digits_end;
+            i = end;
+            if (str[i] == 'p' || str[i] == 'P')
+            {
+                ++i;
+                i += str[i] == '-' || str[i] == '+';
+                skip_digits();
+            }
+            return i;
+        }
+    }
     skip_digits();
 
     // A space ends the number, or a list such as "1 1" would read as 11 with no error

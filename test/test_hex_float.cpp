@@ -6,8 +6,10 @@
 
 #include <boost/decimal.hpp>
 #include <boost/core/lightweight_test.hpp>
+#include <cerrno>
 #include <cstring>
 #include <limits>
+#include <locale>
 #include <random>
 #include <string>
 #include <type_traits>
@@ -160,6 +162,7 @@ void test_rounding()
         fesetround(directed);
         const auto up {directed == rounding_mode::fe_dec_upward};
         BOOST_TEST_EQ(read<decimal32_t>("1312d05p-1"), up ? 1.000001e7_DF : 1.0e7_DF);
+        BOOST_TEST_EQ(strtod32("-0x1312d05p-1", nullptr), up ? -1.0e7_DF : -1.000001e7_DF);
         // The tie 12345675 with a bit far below it
         BOOST_TEST_EQ(read<decimal32_t>("bc614b.0000000000000000001"), up ? 1.234568e7_DF : 1.234567e7_DF);
     }
@@ -193,6 +196,9 @@ void test_overflow()
     decimal32_t value {42};
     BOOST_TEST(from_chars(text, value, chars_format::hex).ec == std::errc::result_out_of_range);
     BOOST_TEST_EQ(value, decimal32_t{42});
+    errno = 0;
+    static_cast<void>(strtod32(("0x" + text).c_str(), nullptr));
+    BOOST_TEST_EQ(errno, ERANGE);
 }
 
 template <typename T>
@@ -264,6 +270,68 @@ void test_round_trip()
     }
 }
 
+template <typename T, typename CharT, typename Function>
+void check_strtod(const CharT* str, const std::ptrdiff_t used, const T expected, const int error, Function function)
+{
+    CharT* end {};
+    errno = 0;
+    BOOST_TEST_EQ(function(str, &end), expected);
+    BOOST_TEST_EQ(errno, error);
+    BOOST_TEST_EQ(end - str, used);
+}
+
+void check(const std::string& str, const std::ptrdiff_t used, const decimal64_t expected, const int error = 0)
+{
+    check_strtod(str.c_str(), used, expected, error, strtod64);
+    const std::wstring wide(str.begin(), str.end());
+    check_strtod(wide.c_str(), used, expected, error, wcstod64);
+}
+
+class other_point : public std::numpunct<char>
+{
+public:
+    explicit other_point(const char c) : point {c} {}
+
+private:
+    auto do_decimal_point() const -> char override { return point; }
+
+    char point;
+};
+
+// strtod reads the prefix 0x
+void test_strtod()
+{
+    check("0x1.8p+4", 8, 24_DD);
+    check(" -0X1.8P+4z", 10, -24_DD);
+    check("+0xffg", 5, 255_DD);
+    check("0x.8", 4, 0.5_DD);
+    check("0x1e2", 5, 482_DD);
+    check("0x" + std::string(2000U, '0') + "1p3", 2005, 8_DD);
+
+    // Without a hex digit, the number is the 0
+    check("0x", 1, 0_DD);
+    check("0x.p1", 1, 0_DD);
+    check("0xinf", 1, 0_DD);
+
+    // Without an exponent digit, the number ends before the p
+    check("0x1p+", 3, 1_DD);
+
+    check("0x1p99999", 9, std::numeric_limits<decimal64_t>::infinity(), ERANGE);
+    check("0xap-99999", 10, 0_DD, ERANGE);
+    check("0x0p5", 5, 0_DD);
+
+    std::locale::global(std::locale(std::locale::classic(), new other_point(',')));
+    check("0x1,8p+4", 8, 24_DD);
+    check("0x1.8", 3, 1_DD);
+
+    // The point has priority over the exponent, as in C
+    std::locale::global(std::locale(std::locale::classic(), new other_point('p')));
+    check("0x1p4", 5, 1.25_DD);
+    check("0x1p+4", 4, 1_DD);
+    check("0x1p8p+0", 8, 1.5_DD);
+    std::locale::global(std::locale::classic());
+}
+
 template <typename T>
 void test()
 {
@@ -289,6 +357,7 @@ int main()
     #ifndef BOOST_DECIMAL_NO_CONSTEVAL_DETECTION
     test_rounding();
     #endif
+    test_strtod();
 
     return boost::report_errors();
 }
