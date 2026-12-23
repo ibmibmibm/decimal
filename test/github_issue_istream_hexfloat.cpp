@@ -52,7 +52,7 @@ void test()
     test_round_trip<T>(std::hexfloat);
 
     bool failed {};
-    BOOST_TEST_EQ(read<T>("f.fp+01", std::hexfloat, failed), T {255});
+    BOOST_TEST_EQ(read<T>("f.fp+1", std::hexfloat, failed), T {31.875_DL});
     BOOST_TEST(!failed);
 
     // The hex flag is the base of the integers, and operator<< does not use it either

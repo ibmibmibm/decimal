@@ -9,6 +9,7 @@
 #include <boost/decimal/detail/concepts.hpp>
 #include <boost/decimal/detail/from_chars_result.hpp>
 #include <boost/decimal/detail/from_chars_integer_impl.hpp>
+#include <boost/decimal/detail/hex_scale.hpp>
 #include <boost/decimal/detail/parser.hpp>
 #include <boost/decimal/detail/attributes.hpp>
 #include <boost/decimal/detail/write_payload.hpp>
@@ -57,7 +58,23 @@ BOOST_DECIMAL_CUDA_CONSTEXPR auto from_chars_general_impl(const char* first, con
     significand_type significand {};
     std::int32_t expval {};
 
-    auto r {detail::parser<significand_type, std::int32_t, Separators>(first, last, sign, significand, expval, fmt)};
+    from_chars_result r {};
+    if (fmt == chars_format::hex)
+    {
+        int128::uint128_t hex_significand {};
+        r = detail::parser<int128::uint128_t, std::int32_t>(first, last, sign, hex_significand, expval, fmt);
+        if (r)
+        {
+            hex_significand = hex_to_decimal<TargetDecimalType>(hex_significand, expval, first, r.ptr);
+        }
+        // Only the payload of a NaN can be too large
+        constexpr auto largest {(std::numeric_limits<significand_type>::max)()};
+        significand = hex_significand < largest ? static_cast<significand_type>(hex_significand) : largest;
+    }
+    else
+    {
+        r = detail::parser<significand_type, std::int32_t, Separators>(first, last, sign, significand, expval, fmt);
+    }
 
     if (!r)
     {
@@ -96,8 +113,6 @@ BOOST_DECIMAL_CUDA_CONSTEXPR auto from_chars_general_impl(const char* first, con
         else if (Check != range_check::all)
         {
             value = std::numeric_limits<TargetDecimalType>::signaling_NaN();
-            // A hex significand with too many digits has no rounded result, so it is not an overflow
-            r.ec = Check == range_check::overflow ? std::errc::invalid_argument : r.ec;
             errno = static_cast<int>(r.ec);
         }
     }

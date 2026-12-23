@@ -177,11 +177,11 @@ void test_fail()
         BOOST_TEST_EQ(std::string(std::istreambuf_iterator<char>(is), std::istreambuf_iterator<char>()), "(ab)");
     }
 
-    // A hex significand with too many digits for the parser is not an overflow
+    // A hex significand can have more digits than the parser keeps
     std::istringstream hex {std::string(41U, 'f') + "p0"};
     hex >> std::hexfloat >> value;
-    BOOST_TEST_EQ(value, T{0});
-    BOOST_TEST(hex.fail());
+    BOOST_TEST_EQ(value, ldexp(T{1}, 164));
+    BOOST_TEST(!hex.fail());
 
     // The characters that go back do not change gcount
     std::istringstream counted {"abc infix"};

@@ -261,23 +261,23 @@ void test_non_canonical()
     BOOST_TEST_EQ(print(d32, chars_format::general, 8), "10485759");
     BOOST_TEST_EQ(print(d32, chars_format::fixed, 0), "10485759");
     BOOST_TEST_EQ(print(d32, chars_format::scientific, 7), "1.0485759e+07");
-    BOOST_TEST_EQ(print(d32, chars_format::hex, 5), "9.fffffp+05");
+    BOOST_TEST_EQ(print(d32, chars_format::hex, 5), "9.fffffp+20");
 
     const auto d64 {from_bits(std::uint64_t{(UINT64_C(3) << 61) | (UINT64_C(398) << 51) | ((UINT64_C(1) << 51) - 1U)})};
     BOOST_TEST_EQ(print(d64, chars_format::general, 17), "11258999068426239");
     BOOST_TEST_EQ(print(d64, chars_format::fixed, 0), "11258999068426239");
     BOOST_TEST_EQ(print(d64, chars_format::scientific, 16), "1.1258999068426239e+16");
-    BOOST_TEST_EQ(print(d64, chars_format::hex, 13), "2.7ffffffffffffp+13");
+    BOOST_TEST_EQ(print(d64, chars_format::hex, 13), "2.7ffffffffffffp+52");
 
     const auto d128 {from_bits((uint128_t{6176U} << 113) | ((uint128_t{1U} << 113) - 1U))};
     BOOST_TEST_EQ(print(d128, chars_format::general, 35), "10384593717069655257060992658440191");
     BOOST_TEST_EQ(print(d128, chars_format::fixed, 0), "10384593717069655257060992658440191");
     BOOST_TEST_EQ(print(d128, chars_format::scientific, 34), "1.0384593717069655257060992658440191e+34");
-    BOOST_TEST_EQ(print(d128, chars_format::hex, 28), "1.ffffffffffffffffffffffffffffp+28");
+    BOOST_TEST_EQ(print(d128, chars_format::hex, 28), "1.ffffffffffffffffffffffffffffp+112");
 }
 
-// The hex text with a precision is the text without one, with its hex digits rounded half up. A carry
-// into a new leading digit adds one to the exponent
+// The hex text with a precision is the text without one, with its hex digits rounded to nearest. A carry
+// into a new leading digit adds four to the exponent
 std::string round_hex(const std::string& text, const int precision)
 {
     const auto p {text.find('p')};
@@ -292,7 +292,8 @@ std::string round_hex(const std::string& text, const int precision)
     }
     else
     {
-        const bool up {digits[keep] >= '8'};
+        const bool odd {std::string("13579bdf").find(digits[keep - 1U]) != std::string::npos};
+        const bool up {digits[keep] > '8' || (digits[keep] == '8' && (digits.size() > keep + 1U || odd))};
         digits.resize(keep);
         auto i {keep};
         while (up && i > 0U && digits[i - 1U] == 'f')
@@ -302,7 +303,7 @@ std::string round_hex(const std::string& text, const int precision)
         if (up && i == 0U)
         {
             digits[0] = '1';
-            ++exp;
+            exp += 4;
         }
         else if (up)
         {
@@ -319,12 +320,7 @@ std::string round_hex(const std::string& text, const int precision)
     }
     result += 'p';
     result += exp < 0 ? '-' : '+';
-    const auto exp_text {std::to_string(exp < 0 ? -exp : exp)};
-    if (exp_text.size() < 2U)
-    {
-        result += '0';
-    }
-    return result + exp_text;
+    return result + std::to_string(exp < 0 ? -exp : exp);
 }
 
 template <typename T, typename Coefficient>
@@ -332,7 +328,7 @@ void test_hex_type(std::initializer_list<Coefficient> coefficients)
 {
     for (const auto coefficient : coefficients)
     {
-        for (const auto value : {T{coefficient, 0}, T{coefficient, -3, true}})
+        for (const auto value : {T{coefficient, 0}, T{coefficient, 0, true}})
         {
             const auto text {print(value, chars_format::hex, -1)};
             for (const int precision : precisions)

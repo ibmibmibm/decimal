@@ -135,15 +135,15 @@ void test()
     BOOST_TEST_EQ(print(x, [](std::ostream& o) { o << std::scientific << std::setprecision(-1); }), "1.500000e+00");
 
     // hexfloat is fixed | scientific, gives the hex format and ignores the precision
-    BOOST_TEST_EQ(print(x, [](std::ostream& o) { o << std::hexfloat << std::setprecision(1); }), "fp-01");
-    BOOST_TEST_EQ(print(T{1_DL}, [](std::ostream& o) { o << std::hexfloat << std::showpoint; }), "1.p+00");
+    BOOST_TEST_EQ(print(x, [](std::ostream& o) { o << std::hexfloat << std::setprecision(1); }), "1.8p+0");
+    BOOST_TEST_EQ(print(T{1_DL}, [](std::ostream& o) { o << std::hexfloat << std::showpoint; }), "1.p+0");
 
     // hexfloat, inf and NaN do not use the precision, so a large precision gives no large buffer
     using limits = std::numeric_limits<T>;
     std::wostringstream wide_inf;
     largest_array = 0U;
-    BOOST_TEST_EQ(print(x, [](std::ostream& o) { o << std::hexfloat << std::setprecision(1000000); }), "fp-01");
-    BOOST_TEST_EQ(print(x, [](std::ostream& o) { o << std::hexfloat << std::showpoint << std::setprecision(1000000); }), "f.p-01");
+    BOOST_TEST_EQ(print(x, [](std::ostream& o) { o << std::hexfloat << std::setprecision(1000000); }), "1.8p+0");
+    BOOST_TEST_EQ(print(x, [](std::ostream& o) { o << std::hexfloat << std::showpoint << std::setprecision(1000000); }), "1.8p+0");
     BOOST_TEST_EQ(print(limits::infinity(), [](std::ostream& o) { o << std::setprecision(1000000); }), "inf");
     BOOST_TEST_EQ(print(-limits::infinity(), [](std::ostream& o) { o << std::fixed << std::setprecision(1000000); }), "-inf");
     BOOST_TEST_EQ(print(limits::quiet_NaN(), [](std::ostream& o) { o << std::showpoint << std::setprecision(1000000); }), "nan");

@@ -212,8 +212,8 @@ void test_scientific()
 template <typename T>
 void test_hex()
 {
-    BOOST_TEST_EQ(fmt::format("{:.0x}", T {0}), "0p+00");
-    BOOST_TEST_EQ(fmt::format("{:.3X}", T {0}), "0.000P+00");
+    BOOST_TEST_EQ(fmt::format("{:.0x}", T {0}), "0p+0");
+    BOOST_TEST_EQ(fmt::format("{:.3X}", T {0}), "0.000P+0");
     BOOST_TEST_EQ(fmt::format("{:x}", std::numeric_limits<T>::infinity()), "inf");
     BOOST_TEST_EQ(fmt::format("{:x}", -std::numeric_limits<T>::infinity()), "-inf");
     BOOST_TEST_EQ(fmt::format("{:x}", std::numeric_limits<T>::quiet_NaN()), "nan");

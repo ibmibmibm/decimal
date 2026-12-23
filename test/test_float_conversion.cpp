@@ -796,20 +796,26 @@ void test_parser()
     BOOST_TEST(res.ec == std::errc());
     BOOST_TEST(wide_sig == (uint128_t{1U} << 68U) - 1U);
 
-    // Only hex digits can be too many for the type
+    // The hex digits that the type can not take move the exponent, a power of two
     const char* hex_33 = "100000000000000000000000000000000";
     res = parser(hex_33, hex_33 + std::strlen(hex_33), sign, wide_sig, exp, boost::decimal::chars_format::hex);
-    BOOST_TEST(res.ec == std::errc::result_out_of_range);
+    BOOST_TEST(res.ec == std::errc());
+    BOOST_TEST(wide_sig == uint128_t{1U} << 124U);
+    BOOST_TEST_EQ(exp, 4);
     res = parser(hex_33, hex_33 + 17, sign, sig, exp, boost::decimal::chars_format::hex);
-    BOOST_TEST(res.ec == std::errc::result_out_of_range);
+    BOOST_TEST(res.ec == std::errc());
+    BOOST_TEST_EQ(sig, UINT64_C(1) << 60U);
+    BOOST_TEST_EQ(exp, 4);
     res = parser(hex_33, hex_33 + 16, sign, sig, exp, boost::decimal::chars_format::hex);
     BOOST_TEST(res.ec == std::errc());
     BOOST_TEST_EQ(sig, UINT64_C(1) << 60U);
 
-    // The error comes at the end of the number, after its exponent
-    const char* hex_exp = "1.0000000000000000p12x";
+    // The number ends after its exponent, and a dropped digit that is not zero stays in the last digit
+    const char* hex_exp = "1.0000000000000001p12x";
     res = parser(hex_exp, hex_exp + std::strlen(hex_exp), sign, sig, exp, boost::decimal::chars_format::hex);
-    BOOST_TEST(res.ec == std::errc::result_out_of_range);
+    BOOST_TEST(res.ec == std::errc());
+    BOOST_TEST_EQ(sig, (UINT64_C(1) << 60U) + 1U);
+    BOOST_TEST_EQ(exp, -48);
     BOOST_TEST_EQ(res.ptr, hex_exp + 21);
 
     // Eight digits at a time stop at a character just below '0', just above '9' or outside ASCII
@@ -931,7 +937,7 @@ void test_hex_scientific()
     auto r2 = boost::decimal::detail::parser(val2, val2 + std::strlen(val2), sign, significand, exponent, boost::decimal::chars_format::hex);
     BOOST_TEST(r2.ec == std::errc());
     BOOST_TEST_EQ(sign, true);
-    BOOST_TEST_EQ(exponent, -14);
+    BOOST_TEST_EQ(exponent, -26);
     BOOST_TEST_EQ(significand, UINT64_C(80427));
 
     auto r3 = boost::decimal::detail::parser(val2, val2 + std::strlen(val2), sign, significand, exponent, boost::decimal::chars_format::scientific);
@@ -941,7 +947,7 @@ void test_hex_scientific()
     auto r4 = boost::decimal::detail::parser(val4, val4 + std::strlen(val4), sign, significand, exponent, boost::decimal::chars_format::hex);
     BOOST_TEST(r4.ec == std::errc());
     BOOST_TEST_EQ(sign, true);
-    BOOST_TEST_EQ(exponent, -14);
+    BOOST_TEST_EQ(exponent, -26);
     BOOST_TEST_EQ(significand, UINT64_C(80427));
 }
 

@@ -192,14 +192,14 @@ void test_hex_values()
     T v1;
     auto r1 = from_chars(buffer1, buffer1 + std::strlen(buffer1), v1, chars_format::hex);
     BOOST_TEST(r1.ec == std::errc());
-    constexpr auto res_1 = T{UINT64_C(80427), -14, false};
+    const auto res_1 = ldexp(T{UINT64_C(80427)}, -26);
     BOOST_TEST_EQ(v1, res_1);
 
     const char* buffer2 = "1.234p-10";
     T v2;
     auto r2 = from_chars(buffer2, buffer2 + std::strlen(buffer2), v2, chars_format::hex);
     BOOST_TEST(r2.ec == std::errc());
-    constexpr auto res_2 = T{UINT64_C(4660), -13, false};
+    const auto res_2 = ldexp(T{UINT64_C(4660)}, -22);
     BOOST_TEST_EQ(v2, res_2);
 
     const char* buffer3 = "-2a";

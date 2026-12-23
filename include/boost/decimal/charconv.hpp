@@ -30,6 +30,7 @@
 #include <boost/decimal/detail/write_payload.hpp>
 #include <boost/decimal/detail/formatting_limits.hpp>
 #include <boost/decimal/detail/from_chars_impl.hpp>
+#include <boost/decimal/detail/hex_scale.hpp>
 
 #ifndef BOOST_DECIMAL_BUILD_MODULE
 #include <cstdint>
@@ -147,8 +148,9 @@ BOOST_DECIMAL_CUDA_CONSTEXPR auto to_chars_nonfinite(char* first, char* last, co
             }
             else if (fmt == chars_format::hex || fmt == chars_format::scientific)
             {
-                // 0e+00, or 0. with the precision zeros and e+00
-                if (local_precision <= 0 ? buffer_len >= 5 : buffer_len - 6 >= local_precision)
+                // 0e+00, or 0. with the precision zeros and e+00. The hex exponent is +0
+                const auto exp_digits {fmt == chars_format::hex ? 1U : 2U};
+                if (local_precision <= 0 ? buffer_len >= 3 + static_cast<int>(exp_digits) : buffer_len - 4 - static_cast<int>(exp_digits) >= local_precision)
                 {
                     if (local_precision <= 0)
                     {
@@ -175,8 +177,8 @@ BOOST_DECIMAL_CUDA_CONSTEXPR auto to_chars_nonfinite(char* first, char* last, co
                         *first++ = 'e';
                     }
 
-                    boost::decimal::detail::memcpy(first, "+00", 3U);
-                    return {first + 3U, std::errc()};
+                    boost::decimal::detail::memcpy(first, "+00", 1U + exp_digits);
+                    return {first + 1U + exp_digits, std::errc()};
                 }
             }
             else
@@ -807,232 +809,126 @@ BOOST_DECIMAL_CUDA_CONSTEXPR auto to_chars_general_precision(char* first, char* 
     return {first, std::errc()};
 }
 
-template <BOOST_DECIMAL_DECIMAL_FLOATING_TYPE TargetDecimalType>
-BOOST_DECIMAL_CUDA_CONSTEXPR auto to_chars_hex_impl(char* first, char* last, const TargetDecimalType& value) noexcept -> to_chars_result
-{
-    using Unsigned_Integer = std::conditional_t<(std::numeric_limits<typename TargetDecimalType::significand_type>::digits >
-                                                 std::numeric_limits<std::uint64_t>::digits),
-                                                 int128::uint128_t, std::uint64_t>;
-
-    if (signbit(value))
-    {
-        *first++ = '-';
-    }
-
-    const auto fp = fpclassify(value);
-    if (!(fp == FP_NORMAL || fp == FP_SUBNORMAL))
-    {
-        return to_chars_nonfinite(first, last, value, fp, chars_format::hex, -1);
-    }
-
-    // The shortest result is one digit and an exponent of four characters, as in 1p+00
-    if (BOOST_DECIMAL_UNLIKELY(last - first < 5))
-    {
-        return {last, std::errc::value_too_large};
-    }
-
-    const auto components {value.to_components()};
-
-    auto exp {components.exp};
-    auto significand {static_cast<Unsigned_Integer>(components.sig)};
-    BOOST_DECIMAL_ASSERT(significand != 0U);
-
-    if (significand % 10U == 0U)
-    {
-        const auto zero_removal {remove_trailing_zeros(significand)};
-        exp += static_cast<int>(zero_removal.number_of_removed_zeros);
-        significand = zero_removal.trimmed_number;
-    }
-
-    auto r = to_chars_integer_impl<Unsigned_Integer, Unsigned_Integer>(first + 1, last, significand, 16);
-    if (BOOST_DECIMAL_UNLIKELY(!r))
-    {
-        return r;
-    }
-
-    const auto current_digits {r.ptr - (first + 1) - 1};
-    exp += static_cast<int>(current_digits);
-
-    // Insert our decimal point (or don't in the 1 digit case)
-    *first = *(first + 1);
-    if (BOOST_DECIMAL_LIKELY(current_digits > 0))
-    {
-        *(first + 1) = '.';
-    }
-    else
-    {
-        --r.ptr;
-    }
-    first = r.ptr;
-
-    // The exponent takes at least four characters: p, its sign and two digits
-    if (BOOST_DECIMAL_UNLIKELY(last - first < 4))
-    {
-        return {last, std::errc::value_too_large};
-    }
-
-    *first++ = 'p';
-    if (exp < 0)
-    {
-        *first++ = '-';
-        exp = -exp;
-    }
-    else
-    {
-        *first++ = '+';
-    }
-
-    if (exp < 10)
-    {
-        *first++ = '0';
-    }
-
-    return to_chars_integer_impl<std::uint32_t>(first, last, static_cast<std::uint32_t>(exp));
-}
-
+// One hex digit, the others after the point, and a power of two that is a multiple of 4. Without a precision,
+// there are enough digits to read the value back. A precision rounds in the current mode
 template <BOOST_DECIMAL_DECIMAL_FLOATING_TYPE TargetDecimalType>
 BOOST_DECIMAL_CUDA_CONSTEXPR auto to_chars_hex_impl(char* first, char* last, const TargetDecimalType& value, const int local_precision) noexcept -> to_chars_result
 {
-    using Unsigned_Integer = std::conditional_t<(std::numeric_limits<typename TargetDecimalType::significand_type>::digits >
-                                                 std::numeric_limits<std::uint64_t>::digits),
-                                                 int128::uint128_t, std::uint64_t>;
-
-    if (signbit(value))
-    {
-        *first++ = '-';
-    }
-
-    const auto fp = fpclassify(value);
+    const auto fp {fpclassify(value)};
     if (!(fp == FP_NORMAL || fp == FP_SUBNORMAL))
     {
+        if (signbit(value))
+        {
+            *first++ = '-';
+        }
         return to_chars_nonfinite(first, last, value, fp, chars_format::hex, local_precision);
     }
 
-    const std::ptrdiff_t buffer_size = last - first;
-    auto real_precision = get_real_precision<TargetDecimalType>(precision);
-
-    if (local_precision != -1)
-    {
-        real_precision = local_precision;
-    }
-
-    // The shortest result is one digit and an exponent of four characters, as in 1p+00
-    if (BOOST_DECIMAL_UNLIKELY(buffer_size - 5 < real_precision))
-    {
-        return {last, std::errc::value_too_large};
-    }
-
-    int exp {};
+    // The value is less than 2^(log2 + 1) and at least 2^(log2 - 1). 14267572527 is log2(10) * 2^32
+    int exp10 {};
     int coefficient_digits {};
-    auto significand {static_cast<Unsigned_Integer>(to_chars_coefficient(value, exp, coefficient_digits))};
-    BOOST_DECIMAL_ASSERT(significand != 0U);
-    // The coefficient of a fast type has all the digits, so it ends in zeros most of the time
-    const bool remove_zeros {is_fast_type_v<TargetDecimalType> || significand % 10U == 0U};
-    if (remove_zeros)
-    {
-        const auto zero_removal {remove_trailing_zeros(significand)};
-        exp += static_cast<int>(zero_removal.number_of_removed_zeros);
-        significand = zero_removal.trimmed_number;
-    }
+    const int128::uint128_t coefficient {to_chars_coefficient(value, exp10, coefficient_digits)};
+    const auto log2 {128 - countl_zero(coefficient) + static_cast<int>((exp10 * INT64_C(14267572527)) >> 32U)};
+    auto exp {log2 - (log2 & 3)};
 
-    // Calculate the number of bytes
-    constexpr auto significand_bits = std::is_same<Unsigned_Integer, std::uint64_t>::value ? 64 : 128;
-    auto significand_digits = (significand_bits - detail::countl_zero(significand) + 3) / 4;
-    bool append_zeros = false;
-
-    if (local_precision != -1)
-    {
-        if (significand_digits > local_precision + 2)
-        {
-            const auto shift_amount {significand_digits - (local_precision + 2)};
-            significand >>= (shift_amount * 4);
-            significand_digits -= shift_amount;
-            exp += shift_amount;
-        }
-
-        if (significand_digits > local_precision + 1)
-        {
-            const auto trailing_digit = static_cast<std::uint32_t>(significand & 0xFU);
-            significand >>= 4;
-            ++exp;
-            if (trailing_digit >= 8)
-            {
-                ++significand;
-                // A carry out of the leading digit, as in ff to 100, gives one digit more
-                if ((significand >> (local_precision * 4)) > 0xFU)
-                {
-                    significand >>= 4;
-                    ++exp;
-                }
-            }
-        }
-
-        if (significand_digits < local_precision)
-        {
-            append_zeros = true;
-        }
-    }
-
-    auto r = to_chars_integer_impl<Unsigned_Integer, Unsigned_Integer>(first + 1, last, significand, 16);
-    if (BOOST_DECIMAL_UNLIKELY(!r))
-    {
-        return r; // LCOV_EXCL_LINE
-    }
-
-    const auto current_digits = r.ptr - (first + 1) - 1;
-    exp += static_cast<int>(current_digits);
-
-    if (current_digits < local_precision)
-    {
-        append_zeros = true;
-    }
-
-    if (append_zeros)
-    {
-        const auto zeros_inserted {static_cast<std::size_t>(local_precision - current_digits)};
-
-        if (r.ptr + zeros_inserted > last)
-        {
-            return {last, std::errc::value_too_large};
-        }
-
-        boost::decimal::detail::memset(r.ptr, '0', zeros_inserted);
-        r.ptr += zeros_inserted;
-    }
-
-    // Insert our decimal point
-    *first = *(first + 1);
-    *(first + 1) = '.';
-    first = r.ptr;
-
-    if (local_precision == 0)
-    {
-        --first;
-    }
-
-    // The exponent takes at least four characters: p, its sign and two digits
-    if (BOOST_DECIMAL_UNLIKELY(last - first < 4))
+    // The digits of a precision go straight to their place, with room for at least p+0 after them
+    constexpr int max_digits {max_hex_digits<TargetDecimalType>()};
+    char local_digits[static_cast<std::size_t>(max_digits)] {};
+    const auto negative {signbit(value)};
+    const auto offset {static_cast<int>(negative) + static_cast<int>(local_precision > 0)};
+    const auto max_size {local_precision < 0 ? std::int64_t {max_digits} : static_cast<std::int64_t>(local_precision) + 1};
+    if (local_precision >= 0 && last - first < offset + max_size + 3)
     {
         return {last, std::errc::value_too_large};
     }
+    const auto digits {local_precision < 0 ? local_digits : first + offset};
 
-    *first++ = 'p';
-    if (exp < 0)
+    hex_quotient<TargetDecimalType> quotient {coefficient, exp10, exp + 4};
+    auto next {quotient.next_digits(1U)};
+    if (next == 0)
+    {
+        next = quotient.next_digits(1U);
+        exp -= 4;
+    }
+    std::ptrdiff_t size {};
+    digits[size++] = static_cast<char>(next < 10 ? '0' + next : 'a' + next - 10);
+    while (size < max_size && !quotient.is_zero())
+    {
+        const auto count {static_cast<int>(max_size - size < 7 ? max_size - size : 7)};
+        next = quotient.next_digits(static_cast<unsigned>(count));
+        for (auto shift {4 * count}; shift > 0;)
+        {
+            shift -= 4;
+            const auto digit {(next >> static_cast<unsigned>(shift)) & 0xF};
+            digits[size++] = static_cast<char>(digit < 10 ? '0' + digit : 'a' + digit - 10);
+        }
+    }
+
+    if (!quotient.is_zero())
+    {
+        // Below, at or above the half of the last digit
+        const auto half {quotient.step(1U, 0) != 0 ? 1 : quotient.compare()};
+        const auto odd {static_cast<std::uint32_t>(next) & 1U};
+        auto up {half > 0 || (half == 0 && odd != 0U)};
+        if (local_precision >= 0)
+        {
+            // The mode sees the last digit as even or odd, and then a decimal digit that is on the same side of the half
+            auto rounded {odd * 10U + (half < 0 ? 1U : half == 0 ? 5U : 6U)};
+            fenv_round<TargetDecimalType>(rounded, negative);
+            up = rounded != odd;
+        }
+
+        auto i {size};
+        while (up && i > 0 && digits[i - 1] == 'f')
+        {
+            digits[--i] = '0';
+        }
+        if (up && i == 0)
+        {
+            digits[0] = '1';
+            exp += 4;
+        }
+        else if (up)
+        {
+            digits[i - 1] = digits[i - 1] == '9' ? 'a' : static_cast<char>(digits[i - 1] + 1);
+        }
+    }
+
+    while (local_precision < 0 && size > 1 && digits[size - 1] == '0')
+    {
+        --size;
+    }
+    const auto zeros {digits + size};
+    size = local_precision < 0 ? size : static_cast<std::ptrdiff_t>(max_size);
+
+    // The sign, the point, the p and the exponent. The digits fit, and adding them can overflow in 32 bits
+    const auto abs_exp {exp < 0 ? -exp : exp};
+    if (last - first - size < 2 + static_cast<int>(negative) + static_cast<int>(size > 1) + num_digits(static_cast<std::uint32_t>(abs_exp)))
+    {
+        return {last, std::errc::value_too_large};
+    }
+    if (zeros != digits + size)
+    {
+        detail::memset(zeros, '0', static_cast<std::size_t>(digits + size - zeros));
+    }
+
+    if (negative)
     {
         *first++ = '-';
     }
-    else
+    *first++ = digits[0];
+    if (size > 1)
     {
-        *first++ = '+';
+        *first++ = '.';
+        if (local_precision < 0)
+        {
+            detail::memcpy(first, digits + 1, static_cast<std::size_t>(size - 1));
+        }
+        first += size - 1;
     }
 
-    const int abs_exp { (exp < 0) ? -exp : exp };
-
-    if (abs_exp < 10)
-    {
-        *first++ = '0';
-    }
-
+    *first++ = 'p';
+    *first++ = exp < 0 ? '-' : '+';
     return to_chars_integer_impl<std::uint32_t>(first, last, static_cast<std::uint32_t>(abs_exp));
 }
 
@@ -1216,7 +1112,7 @@ BOOST_DECIMAL_CUDA_CONSTEXPR auto to_chars_impl(char* first, char* last, const T
         return {last, std::errc::invalid_argument};
     }
 
-    // Unspecified precision so we always go with the shortest representation
+    // Unspecified precision so we always go with enough digits to read the value back
     if (local_precision == -1)
     {
         switch (fmt)
@@ -1249,7 +1145,7 @@ BOOST_DECIMAL_CUDA_CONSTEXPR auto to_chars_impl(char* first, char* last, const T
             case chars_format::scientific:
                 return to_chars_scientific_impl(first, last, value, fmt);
             case chars_format::hex:
-                return to_chars_hex_impl(first, last, value);
+                return to_chars_hex_impl(first, last, value, local_precision);
             case chars_format::cohort_preserving_scientific:
 
                 if (local_precision != -1)

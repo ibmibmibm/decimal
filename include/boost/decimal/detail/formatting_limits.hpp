@@ -43,7 +43,8 @@ public:
 
     static constexpr std::size_t fixed_format_max_chars { fixed_characters() };
 
-    static constexpr std::size_t hex_format_max_chars { scientific_format_max_chars };
+    // The power of two has one digit more than the power of ten. A Precision does not count the first digit
+    static constexpr std::size_t hex_format_max_chars { scientific_format_max_chars + (Precision == -1 ? 1U : 2U) };
 
     static constexpr std::size_t cohort_preserving_scientific_max_chars { scientific_format_max_chars };
 

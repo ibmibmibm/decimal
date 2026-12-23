@@ -62,13 +62,6 @@ void test()
     check_range<T>("fp+99999", chars_format::hex);
     check_range<T>("fp-99999", chars_format::hex);
 
-    // A hex significand has a limit of digits, and leading zeros do not count
-    const std::size_t hex_digits {std::numeric_limits<T>::digits10 > 16 ? 32U : 16U};
-    T longest {42};
-    BOOST_TEST(from_chars("000" + std::string(hex_digits, 'f'), longest, chars_format::hex).ec == std::errc {});
-    BOOST_TEST_NE(longest, T{42});
-    check_range<T>(std::string(hex_digits + 1U, 'f'), chars_format::hex);
-
     // A text without a number does not change the value and errno
     T value {42};
     errno = 0;

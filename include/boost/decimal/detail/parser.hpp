@@ -153,24 +153,20 @@ struct significand_accumulator
 
     // The parser keeps more digits than any type, so a nonzero last digit is below the rounding position
     // of the type, and keeps the effect of the dropped digits on rounding
-    BOOST_DECIMAL_FORCE_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR void mark_dropped_nonzero(const int base) noexcept
+    BOOST_DECIMAL_FORCE_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR void mark_dropped_nonzero() noexcept
     {
-        if (low % static_cast<std::uint64_t>(base) == 0U)
+        if (low % 10U == 0U)
         {
             ++low;
         }
     }
 
-    // Without digits there is no number, and only hex digits can be too many for the type
+    // Without digits there is no number
     BOOST_DECIMAL_FORCE_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR auto get(Unsigned_Integer& value, const std::size_t count, const int base) const noexcept -> std::errc
     {
         if (count == 0U)
         {
             return std::errc::invalid_argument;
-        }
-        if (base != 10 && count > 2U * sizeof(Unsigned_Integer))
-        {
-            return std::errc::result_out_of_range;
         }
 
         BOOST_DECIMAL_IF_CONSTEXPR (has_two_words())
@@ -185,13 +181,20 @@ struct significand_accumulator
     }
 };
 
+// The significand digits that the type can take
+template <typename Unsigned_Integer>
+BOOST_DECIMAL_CUDA_CONSTEXPR auto max_significand_digits(const chars_format fmt) noexcept -> std::size_t
+{
+    return fmt != chars_format::hex ? static_cast<std::size_t>(std::numeric_limits<Unsigned_Integer>::digits10) : 2U * sizeof(Unsigned_Integer);
+}
+
 // Reads significand digits until the type can take no more, eight at a time where it can.
 // A literal keeps its digit separators, as in 1'000_DF, and with Separators the one after a digit is skipped
 template <bool Separators, typename Unsigned_Integer>
 BOOST_DECIMAL_FORCE_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR auto read_significand_digits(const char* next, const char* last, std::size_t& i,
                                                                                      significand_accumulator<Unsigned_Integer>& digits, const chars_format fmt) noexcept -> const char*
 {
-    constexpr std::size_t max_digits {std::numeric_limits<Unsigned_Integer>::digits10};
+    const auto max_digits {max_significand_digits<Unsigned_Integer>(fmt)};
     const int base {fmt != chars_format::hex ? 10 : 16};
 
     while (fmt != chars_format::hex && last - next >= 8 && i + 8U <= max_digits && digits.push_eight(next))
@@ -218,14 +221,21 @@ BOOST_DECIMAL_FORCE_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR auto read_significand_di
     return next;
 }
 
+// An exponent past 10^8 is outside every type
+template <typename Integer>
+BOOST_DECIMAL_CUDA_CONSTEXPR auto clamp_exponent(const std::int64_t value) noexcept -> Integer
+{
+    constexpr std::int64_t limit {100000000};
+    return static_cast<Integer>(value < -limit ? -limit : value > limit ? limit : value);
+}
+
 // When the exponent reaches the parser limit, the digit positions can still cancel it,
-// so it is read again in 64 bits and clamped to 10^8, outside every type
+// so it is read again in 64 bits
 template <bool Separators, typename Integer>
 BOOST_DECIMAL_NO_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR auto read_long_exponent(const char* first, const char* last, const bool negative,
                                                                              const std::int64_t positions) noexcept -> Integer
 {
     constexpr std::int64_t long_limit {INT64_C(100000000000000000)};
-    constexpr std::int64_t limit {100000000};
     std::int64_t value {};
     for (; first != last; ++first)
     {
@@ -235,8 +245,7 @@ BOOST_DECIMAL_NO_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR auto read_long_exponent(con
         }
     }
 
-    value = (negative ? -value : value) + positions;
-    return static_cast<Integer>(value < -limit ? -limit : value > limit ? limit : value);
+    return clamp_exponent<Integer>((negative ? -value : value) + positions);
 }
 
 // Separators is set only for a literal. It skips a digit separator after each digit, as read_significand_digits does
@@ -265,7 +274,7 @@ BOOST_DECIMAL_FORCE_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR auto parser_body(const c
         sign = false;
     }
 
-    constexpr std::size_t max_digits {std::numeric_limits<Unsigned_Integer>::digits10};
+    const auto max_digits {max_significand_digits<Unsigned_Integer>(fmt)};
 
     // Handle non-finite values
     // Stl allows for string like "iNf" to return inf
@@ -434,8 +443,8 @@ BOOST_DECIMAL_FORCE_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR auto parser_body(const c
     // Next we get the significand
     std::size_t i = 0;
     std::size_t dot_position = 0;
-    Integer extra_zeros = 0;
-    Integer leading_zero_powers = 0;
+    std::int64_t extra_zeros = 0;
+    std::int64_t leading_zero_powers = 0;
     const int base = (fmt != chars_format::hex) ? 10 : 16;
     significand_accumulator<Unsigned_Integer> digits {};
 
@@ -456,8 +465,6 @@ BOOST_DECIMAL_FORCE_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR auto parser_body(const c
         {
             case std::errc::invalid_argument:
                 return {first, std::errc::invalid_argument};
-            case std::errc::result_out_of_range:
-                return {next, std::errc::result_out_of_range};
             default:
                 return {next, std::errc()};
         }
@@ -525,14 +532,16 @@ BOOST_DECIMAL_FORCE_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR auto parser_body(const c
             }
         }
 
-        if (dropped_nonzero)
+        // hex_to_decimal reads the dropped hex digits again
+        if (dropped_nonzero && fmt != chars_format::hex)
         {
-            digits.mark_dropped_nonzero(base);
+            digits.mark_dropped_nonzero();
         }
     }
 
-    // Too many hex digits are an error, but the number still ends after its exponent
-    bool too_many_digits {false};
+    // The digits after the point lower the exponent, which is a power of two for a hex number
+    const auto positions {(leading_zero_powers + extra_zeros - (fractional ? static_cast<std::int64_t>(i - dot_position) : 0)) * (fmt != chars_format::hex ? 1 : 4)};
+
     const auto exp_char_pos {next};
     if (next == last || is_delimiter(*next, fmt))
     {
@@ -541,14 +550,7 @@ BOOST_DECIMAL_FORCE_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR auto parser_body(const c
             return {first, std::errc::invalid_argument};
         }
 
-        if (dot_position != 0 || fractional)
-        {
-            exponent = static_cast<Integer>(dot_position) - static_cast<Integer>(i) + extra_zeros + leading_zero_powers;
-        }
-        else
-        {
-            exponent = extra_zeros + leading_zero_powers;
-        }
+        exponent = clamp_exponent<Integer>(positions);
 
         // A significand of only zeros, as in "0," or "0.0 ", gives zero
         if (i == 0 && next != digits_first)
@@ -559,8 +561,6 @@ BOOST_DECIMAL_FORCE_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR auto parser_body(const c
 
         switch (digits.get(significand, i, base))
         {
-            case std::errc::result_out_of_range:
-                return {next, std::errc::result_out_of_range};
             case std::errc::invalid_argument:
                 return {first, std::errc::invalid_argument};
             default:
@@ -594,9 +594,6 @@ BOOST_DECIMAL_FORCE_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR auto parser_body(const c
             {
                 case std::errc::invalid_argument:
                     return {first, std::errc::invalid_argument};
-                case std::errc::result_out_of_range:
-                    too_many_digits = true;
-                    break;
                 default:
                     break;
             }
@@ -643,25 +640,12 @@ BOOST_DECIMAL_FORCE_INLINE BOOST_DECIMAL_CUDA_CONSTEXPR auto parser_body(const c
 
     if (BOOST_DECIMAL_UNLIKELY(exponent_value == exponent_limit))
     {
-        const auto positions {static_cast<std::int64_t>(leading_zero_powers) + (fractional ? -static_cast<std::int64_t>(i - dot_position) : extra_zeros)};
         exponent = read_long_exponent<Separators, Integer>(exp_digits_first, next, negative_exponent, positions);
-        return {next, too_many_digits ? std::errc::result_out_of_range : std::errc()};
+        return {next, std::errc()};
     }
 
-    exponent = (negative_exponent ? -exponent_value : exponent_value) + leading_zero_powers;
-
-    if (fractional)
-    {
-        // Need to take the offset from 1.xxx because compute_floatXXX assumes the significand is an integer
-        // so the exponent is off by the number of digits in the significand - 1
-        exponent -= static_cast<Integer>(i - dot_position);
-    }
-    else
-    {
-        exponent += extra_zeros;
-    }
-
-    return {next, too_many_digits ? std::errc::result_out_of_range : std::errc()};
+    exponent = clamp_exponent<Integer>((negative_exponent ? -exponent_value : exponent_value) + positions);
+    return {next, std::errc()};
 }
 
 template <typename Unsigned_Integer, typename Integer, bool Separators = false>

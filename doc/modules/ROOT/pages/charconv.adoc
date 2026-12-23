@@ -131,8 +131,8 @@ A zero gets the nearest exponent instead.
 
 A NaN can have a payload, as in `nan(7)` or `nan7`, which is ignored unless it is all digits and fits the type.
 An overflow, or an underflow to zero, gives `std::errc::result_out_of_range`. An error does not change the value or `errno`.
-Both functions round in the current rounding mode.
-The exponent of the hex format is a power of ten, so `1p+2` is 100. More than 16 hex digits, or 32 for the 128-bit types, give `std::errc::result_out_of_range`.
+Both functions round in the current rounding mode. The hex format without a precision rounds to nearest, and reads back as the same value in that mode.
+The exponent of the hex format is a power of two, so `1p+2` is 4. It was a power of ten in older versions.
 
 IMPORTANT: If `std::chars_format` is used the function will return a `std::from_chars_result` and if `boost::decimal::chars_format` is used *OR* no format is specified then a `boost::decimal::from_chars_result` will be returned.
 
