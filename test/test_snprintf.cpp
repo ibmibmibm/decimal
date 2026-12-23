@@ -152,14 +152,17 @@ void test_bootstrap()
     const char* two_digit_fixed_format = std::is_same<T, decimal32_t>::value ? "%.2Hf" :
                                          std::is_same<T, decimal64_t>::value ? "%.2Df" : "%.2DDf";
 
-    const char* hex_format = std::is_same<T, decimal32_t>::value ? "%Ha" :
-                             std::is_same<T, decimal64_t>::value ? "%Da" : "%DDa";
+    const char* stored_format = std::is_same<T, decimal32_t>::value ? "%Ha" :
+                                std::is_same<T, decimal64_t>::value ? "%Da" : "%DDa";
 
-    const char* hex_upper_format = std::is_same<T, decimal32_t>::value ? "%HA" :
-                                   std::is_same<T, decimal64_t>::value ? "%DA" : "%DDA";
+    const char* stored_upper_format = std::is_same<T, decimal32_t>::value ? "%HA" :
+                                      std::is_same<T, decimal64_t>::value ? "%DA" : "%DDA";
 
-    const char* one_digit_hex_upper_format = std::is_same<T, decimal32_t>::value ? "%.1HA" :
-                                             std::is_same<T, decimal64_t>::value ? "%.1DA" : "%.1DDA";
+    const char* one_digit_stored_upper_format = std::is_same<T, decimal32_t>::value ? "%.1HA" :
+                                                std::is_same<T, decimal64_t>::value ? "%.1DA" : "%.1DDA";
+
+    const auto stored_fmt = std::is_same<T, decimal128_t>::value ? chars_format::cohort_preserving_fixed :
+                                                                   chars_format::cohort_preserving_scientific;
 
     std::mt19937_64 rng(42);
 
@@ -181,10 +184,10 @@ void test_bootstrap()
         test(T{rng()}, fixed_format, chars_format::fixed);
         test(T{rng()}, two_digit_fixed_format, chars_format::fixed, 2);
 
-        // Hex
-        test(T{rng()}, hex_format, chars_format::hex, -1);
-        test_uppercase(T{rng()}, hex_upper_format, chars_format::hex, -1);
-        test_uppercase(T{rng()}, one_digit_hex_upper_format, chars_format::hex, 1);
+        // The stored digits, with an exponent above 0 only if the type can not keep all the digits
+        test(T{rng()}, stored_format, stored_fmt, -1);
+        test_uppercase(T{rng()}, stored_upper_format, stored_fmt, -1);
+        test_uppercase(T{rng()}, one_digit_stored_upper_format, chars_format::scientific, 0);
     }
 }
 

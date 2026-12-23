@@ -13,6 +13,7 @@
 #include <limits>
 #include <locale>
 #include <new>
+#include <random>
 #include <string>
 
 using namespace boost::decimal;
@@ -96,13 +97,13 @@ void test_flags_and_width()
     check("    -inf", "%08Df", -std::numeric_limits<decimal64_t>::infinity());
     check("  1.5e+00", "%9.1He", 1.5_DF);
     check("3", "%.0DDf", 3.14159_DL);
-    check("fp-01", "%Da", 1.5_DD);
-    check("f.000p-01", "%.3Da", 1.5_DD);
+    check("1.5", "%Da", 1.5_DD);
+    check("1.50e+20", "%.3Da", 1.496e20_DD);
 
-    // A hex significand can start with a letter, and it still pads with zeros
-    check("000fp-01", "%08Da", 1.5_DD);
-    check("+000FP-01", "%+09DA", 1.5_DD);
-    check("-000fp-01", "%09Da", -1.5_DD);
+    // A zero pad goes after the sign
+    check("000001.5", "%08Da", 1.5_DD);
+    check("+01.2E+20", "%+09DA", 1.2e20_DD);
+    check("-000001.5", "%09Da", -1.5_DD);
 }
 
 void test_truncation()
@@ -247,22 +248,56 @@ void test_locale()
     #endif
 }
 
-// All the group sizes apply, and the point of a hex value follows a letter
+// All the group sizes apply, also to %a
 void test_custom_locale()
 {
     std::locale::global(std::locale(std::locale::classic(), new indian_numpunct));
     check("12.34.567,0", "%.1Df", 1234567.0_DD);
     check("1.23.45.678", "%.0Df", 12345678.0_DD);
     check("1,5", "%Dg", 1.5_DD);
-    check("f,000p-01", "%.3Da", 1.5_DD);
-    check("1,2d687p+05", "%Da", 1234567.0_DD);
+    check("1,496", "%.4Da", 1.496_DD);
+    check("1,2e+20", "%Da", 1.2e20_DD);
     std::locale::global(std::locale::classic());
+}
+
+// %a gives the digits and the exponent that a decimal type stores (C 7.23.6.1)
+void test_stored_digits()
+{
+    check("255", "%Da", decimal64_t{255});
+    check("1.00", "%Da", decimal64_t{100, -2});
+    check("0.0000012345", "%Da", decimal64_t{12345, -10});
+    check("1.2345e-7", "%Da", decimal64_t{12345, -11});
+    check("1.2E+4", "%DA", decimal64_t{12, 3});
+    check("0.00", "%Da", decimal64_t{0, -2});
+    check("0e+5", "%Da", decimal64_t{0, 5});
+    #ifndef BOOST_DECIMAL_FAST_MATH
+    check("-inf", "%Da", -std::numeric_limits<decimal64_t>::infinity());
+    #endif
+
+    // The precision is a number of digits. Zero, or the digits of the type and more, are as no precision
+    check("1.2e+2", "%.2Da", decimal64_t{12355, -2});
+    check("1.00e+3", "%.3Da", decimal64_t{99996, -2});
+    check("123.55", "%.0Da", decimal64_t{12355, -2});
+    check("123.55", "%.99Da", decimal64_t{12355, -2});
+    check("1e+97", "%.1Ha", (std::numeric_limits<decimal32_t>::max)());
+    check("9.999999999999999999999999999999999e+6144", "%DDa", (std::numeric_limits<decimal128_t>::max)());
+
+    // strtod reads back the same digits and exponent
+    std::mt19937_64 rng(42);
+    for (int i {}; i < 512; ++i)
+    {
+        const decimal64_t value {rng() % UINT64_C(10000000000000000) >> (i % 50), static_cast<int>(rng() % 60U) - 40};
+        char buffer[64];
+        boost::decimal::snprintf(buffer, sizeof(buffer), "%Da", value);
+        BOOST_TEST(to_bits(strtod64(buffer, nullptr)) == to_bits(value));
+    }
 }
 
 int main()
 {
     test_format_text();
     test_flags_and_width();
+    test_stored_digits();
     test_truncation();
     test_fprintf();
     test_locale();

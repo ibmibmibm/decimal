@@ -63,6 +63,7 @@ struct parameters
     bool left_align;
     bool zero_pad;
     bool overflow;
+    bool stored_digits;
     char sign;
 };
 
@@ -95,7 +96,7 @@ inline auto parse_int(const char*& iter, bool& overflow) noexcept -> int
 // A missing or unknown conversion character gives the general format and stays in the text.
 inline auto parse_format(const char*& iter) noexcept -> parameters
 {
-    parameters params {-1, 0, chars_format::general, decimal_type::decimal64_t, false, false, false, false, '\0'};
+    parameters params {-1, 0, chars_format::general, decimal_type::decimal64_t, false, false, false, false, false, '\0'};
 
     for (++iter; ; ++iter)
     {
@@ -157,7 +158,7 @@ inline auto parse_format(const char*& iter) noexcept -> parameters
             break;
         case 'a':
         case 'A':
-            params.fmt = chars_format::hex;
+            params.stored_digits = true;
             break;
         default:
             return params;
@@ -169,13 +170,70 @@ inline auto parse_format(const char*& iter) noexcept -> parameters
     return params;
 }
 
+// Prints v as %a does for a decimal type (C 7.23.6.1): the digits and the exponent that v stores, or the ones of v
+// rounded to local_precision digits, in the style of %f if the exponent allows it, else of %e
+template <typename DecimalType>
+inline auto print_stored_digits(char* first, char* last, const DecimalType v, const int local_precision) noexcept -> to_chars_result
+{
+    if (!isfinite(v))
+    {
+        return to_chars(first, last, v, chars_format::fixed);
+    }
+
+    int exp {};
+    int digits {};
+    auto coefficient {to_chars_coefficient(v, exp, digits)};
+    if (local_precision > 0 && local_precision < digits)
+    {
+        exp += digits - local_precision;
+        coefficient = to_chars_round<DecimalType>(coefficient, digits - local_precision, signbit(v));
+        digits = local_precision;
+        if (num_digits(coefficient) > local_precision)
+        {
+            coefficient /= 10U;
+            ++exp;
+        }
+    }
+
+    const bool fixed {exp <= 0 && exp >= -(digits + 5)};
+    const auto fraction {fixed ? -exp : digits - 1};
+    const auto zeros {fraction < digits ? 0 : fraction + 1 - digits};
+    const auto power {exp + digits - 1};
+    const auto abs_power {static_cast<std::uint32_t>(power < 0 ? -power : power)};
+    const auto length {static_cast<int>(signbit(v)) + zeros + digits + static_cast<int>(fraction > 0) + (fixed ? 0 : 2 + num_digits(abs_power))};
+    if (last - first < length)
+    {
+        return {last, std::errc::value_too_large};
+    }
+
+    if (signbit(v))
+    {
+        *first++ = '-';
+    }
+    std::memset(first, '0', static_cast<std::size_t>(zeros));
+    first = to_chars_integer_impl(first + zeros, last, coefficient).ptr;
+    if (fraction > 0)
+    {
+        std::memmove(first - fraction + 1, first - fraction, static_cast<std::size_t>(fraction));
+        *(first - fraction) = '.';
+        ++first;
+    }
+    if (!fixed)
+    {
+        *first++ = 'e';
+        *first++ = power < 0 ? '-' : '+';
+        first = to_chars_integer_impl(first, last, abs_power).ptr;
+    }
+
+    return {first, std::errc()};
+}
+
 // Prints v, which has the decimal type that the modifier of the conversion selects
 template <typename DecimalType>
 inline auto print_value(char* first, char* last, const DecimalType v, const parameters& params) noexcept -> to_chars_result
 {
-    // A missing precision is 6, but %a without a precision prints the exact value as printf does
-    const auto r {params.precision < 0 && params.fmt == chars_format::hex ? to_chars(first, last, v, params.fmt)
-                                                                         : to_chars(first, last, v, params.fmt, params.precision)};
+    const auto r {params.stored_digits ? print_stored_digits(first, last, v, params.precision)
+                                         : to_chars(first, last, v, params.fmt, params.precision)};
     if (r && params.upper_case)
     {
         make_uppercase(first, r.ptr);
@@ -267,8 +325,9 @@ inline auto snprintf_impl(char* buffer, const std::size_t buf_size, const char* 
         const auto convert = [&](const auto v) noexcept
         {
             finite = isfinite(v);
-            const auto max_length {to_chars_length(v, params.fmt, params.precision)};
-            str_size = max_length + to_chars_length(v, chars_format::fixed, 0);
+            // The stored digits and a separator after each of them always fit local_buffer
+            const auto max_length {params.stored_digits ? sizeof(local_buffer) / 2U : to_chars_length(v, params.fmt, params.precision)};
+            str_size = params.stored_digits ? sizeof(local_buffer) : max_length + to_chars_length(v, chars_format::fixed, 0);
             if (str_size > sizeof(local_buffer))
             {
                 heap_buffer.reset(new(std::nothrow) char[str_size]);
