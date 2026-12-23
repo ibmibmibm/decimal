@@ -151,3 +151,26 @@ The checks of `poly_try`, `fx_near_rounding` and `fx_boundary_near` with a fract
 These programs measure errors at sample points, so they do not prove a bound.
 A ratio below 1 from `bound_margin` is true only for the arguments of the grid, and a site that `bound_mutants` does not change can still need its bound.
 The sweep of the polynomials for all n below 128 is not here.
+
+## Stack use
+
+The documentation gives a static estimate of the stack that a cmath function needs.
+It is the largest value of `stack_use.py` for the six decimal types, rounded up:
+
+```sh
+g++ -std=c++17 -O2 -DTYPE=decimal128_t -Iinclude -fcallgraph-info=su tools/cmath_accuracy/stack_use.cpp -o stack_use
+python3 tools/cmath_accuracy/stack_use.py stack_use stack_use.ci
+```
+
+The script needs GCC 10 or later and a program for x86-64, and it stops for another target.
+The program and the call graph must come from the same build.
+The script compares only the symbols of their functions `root_<name>`. It rejects the call graph of another decimal type, but it does not find an old one of the same type.
+It adds the frames of GCC along the deepest call path of each function, so it needs no inputs and includes the rare exact steps.
+A tail call takes the place of its caller.
+The constructor from a coefficient and an exponent can call itself once, directly or through one `pack_in_range` of the same type, and the script counts that call.
+A function with another recursion, a call through a pointer, a frame without a limit, or a call of a function that is not in the graph is `unknown`, and the status is then 1.
+The last line gives the functions outside of the program, such as those of the C library and of libgcc, which the values do not include.
+`stack_use.py self` checks the script with small call graphs.
+
+`stack_use.cpp` has the functions of `<cmath>` and the integer overloads of `pow` and `riemann_zeta`.
+Except for `nexttoward`, it leaves out the calls with two different decimal types. It also leaves out the classification and comparison functions, `nan`, and the functions that only decimal types have, except `frexp10`.

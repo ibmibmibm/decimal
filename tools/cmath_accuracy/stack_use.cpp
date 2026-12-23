@@ -1,0 +1,97 @@
+// Copyright 2026 Shen-Ta Hsieh
+// Distributed under the Boost Software License, Version 1.0.
+// https://www.boost.org/LICENSE_1_0.txt
+//
+// One function root_<name> for each function of <cmath> that the library has for TYPE, for stack_use.py. Each one only
+// passes its parameters on. See README.md in this directory.
+
+#include <boost/decimal.hpp>
+#include <cstdint>
+using namespace boost::decimal;
+using T = TYPE;
+#define ROOT(name, parameters, call) \
+    __attribute__((noinline, used)) auto root_##name parameters \
+    { \
+        return call; \
+    }
+#define ROOT1(name) ROOT(name, (T x), name(x))
+#define ROOT2(name) ROOT(name, (T x, T y), name(x, y))
+ROOT1(fabs)
+ROOT1(abs)
+ROOT1(sqrt)
+ROOT1(cbrt)
+ROOT2(hypot)
+ROOT(hypot_3, (T x, T y, T z), hypot(x, y, z))
+ROOT(fma, (T x, T y, T z), fma(x, y, z))
+ROOT2(fmod)
+ROOT2(remainder)
+ROOT(remquo, (T x, T y, int* quotient), remquo(x, y, quotient))
+ROOT2(fdim)
+ROOT2(fmax)
+ROOT2(fmin)
+ROOT2(copysign)
+ROOT1(ceil)
+ROOT1(floor)
+ROOT1(trunc)
+ROOT1(round)
+ROOT1(roundeven)
+ROOT1(nearbyint)
+ROOT1(rint)
+ROOT1(lround)
+ROOT1(llround)
+ROOT1(lrint)
+ROOT1(llrint)
+ROOT(modf, (T x, T* whole), modf(x, whole))
+ROOT(frexp, (T x, int* e), frexp(x, e))
+ROOT(frexp10, (T x, int* e), frexp10(x, e))
+ROOT(ldexp, (T x, int e), ldexp(x, e))
+ROOT(scalbn, (T x, int e), scalbn(x, e))
+ROOT(scalbln, (T x, long e), scalbln(x, e))
+ROOT1(ilogb)
+ROOT1(logb)
+ROOT2(nextafter)
+ROOT(nexttoward, (T x, long double y), nexttoward(x, y))
+ROOT(nexttoward_decimal, (T x, decimal128_t y), nexttoward(x, y))
+ROOT1(exp)
+ROOT1(exp2)
+ROOT1(expm1)
+ROOT1(log)
+ROOT1(log10)
+ROOT1(log2)
+ROOT1(log1p)
+ROOT2(pow)
+ROOT(pow_int, (T x, int n), pow(x, n))
+ROOT(pow_uint64, (T x, std::uint64_t n), pow(x, n))
+ROOT1(sin)
+ROOT1(cos)
+ROOT1(tan)
+ROOT1(asin)
+ROOT1(acos)
+ROOT1(atan)
+ROOT2(atan2)
+ROOT1(sinh)
+ROOT1(cosh)
+ROOT1(tanh)
+ROOT1(asinh)
+ROOT1(acosh)
+ROOT1(atanh)
+ROOT1(erf)
+ROOT1(erfc)
+ROOT1(tgamma)
+ROOT1(lgamma)
+ROOT2(beta)
+ROOT1(riemann_zeta)
+ROOT(riemann_zeta_int, (int n), riemann_zeta<T>(n))
+ROOT(riemann_zeta_uint64, (std::uint64_t n), riemann_zeta<T>(n))
+ROOT2(ellint_1)
+ROOT2(ellint_2)
+ROOT1(comp_ellint_1)
+ROOT1(comp_ellint_2)
+ROOT(hermite, (unsigned n, T x), hermite(n, x))
+ROOT(laguerre, (unsigned n, T x), laguerre(n, x))
+ROOT(legendre, (unsigned n, T x), legendre(n, x))
+ROOT(assoc_laguerre, (unsigned n, unsigned m, T x), assoc_laguerre(n, m, x))
+ROOT(assoc_legendre, (unsigned n, unsigned m, T x), assoc_legendre(n, m, x))
+int main()
+{
+}
